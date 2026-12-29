@@ -422,6 +422,38 @@ void main() {
       return restarted;
     }
 
+    test('from the file its identity picked in an earlier iOS container, '
+        'where it is in the current one, whatever the record of the name '
+        'says now', () async {
+      debugAppContainerCanMove = true;
+      final containers = '${root.path}/Containers/Data/Application';
+      final picked = '$containers/$_earlierContainer/Documents/m/picked.task';
+      final now = File('$containers/$_currentContainer/Documents/m/picked.task')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_modelBytes);
+      // Another role's pick of the name: the record names it.
+      final other = userFile('other/picked.task');
+      await saveRecord('picked.task', FileSource(other.path));
+      await registerAppFile('picked.task', other.path);
+      await ActiveIdentityStore.write(
+        await SharedPreferences.getInstance(),
+        ActiveIdentityKind.inference,
+        {
+          PreferencesKeys.activeInferenceModelType: ModelType.gemmaIt.name,
+          PreferencesKeys.activeInferenceFileType: ModelFileType.task.name,
+          PreferencesKeys.activeInferenceFilename: 'picked.task',
+          PreferencesKeys.activeInferenceSource: FileSource(picked).encode(),
+        },
+      );
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+        FileSource(now.path),
+      );
+    });
+
     test('from a resource of the iOS bundle, read in place', () async {
       final bundle = Directory('${root.path}/Runner.app')..createSync();
       await useServices(fileSystem: _BundleFiles(bundle));

@@ -267,6 +267,10 @@ class MobileModelManager extends ModelFileManager
       prefs,
       ActiveIdentityKind.inference,
     );
+    final picks = ActiveIdentityStore.readWhole(
+      prefs,
+      ActiveIdentityKind.inference,
+    );
     final modelTypeName = identity?[PreferencesKeys.activeInferenceModelType];
     final fileTypeName = identity?[PreferencesKeys.activeInferenceFileType];
     final filename = identity?[PreferencesKeys.activeInferenceFilename];
@@ -323,7 +327,11 @@ class MobileModelManager extends ModelFileManager
       return;
     }
 
-    final filePath = await _activeFileLocation(filename, installationId);
+    final filePath = await _activeFileLocation(
+      filename,
+      installationId,
+      picked: _pickOf(picks?[PreferencesKeys.activeInferenceSource]),
+    );
     if (filePath == null) {
       restoreNotice(
         '[ModelManager] active model restore: $filename is not installed or '
@@ -338,7 +346,11 @@ class MobileModelManager extends ModelFileManager
     final loraFilename = identity?[PreferencesKeys.activeInferenceLoraFilename];
     String? loraPath;
     if (loraFilename != null) {
-      loraPath = await _activeFileLocation(loraFilename, installationId);
+      loraPath = await _activeFileLocation(
+        loraFilename,
+        installationId,
+        picked: _pickOf(picks?[PreferencesKeys.activeInferenceLoraSource]),
+      );
       if (loraPath == null) {
         restoreNotice(
           '[ModelManager] active model restore: the LoRA of $filename '
@@ -362,11 +374,15 @@ class MobileModelManager extends ModelFileManager
     edgeAiLog('[ModelManager] restored active inference model: $filename');
   }
 
-  /// Where the installed [filename] is, from its own repository record — never
-  /// from an active identity, which can name another model's source — or null
-  /// when it is not installed or not there.
+  /// Where the installed [filename] is, or null when it is not installed or
+  /// not there. Installed means it has its own repository record. The file is
+  /// the one the active identity's [picked] source names when that is a file
+  /// the app picked with `fromFile` ([pickedFileLocation]): two roles can
+  /// pick two files of one name, and the record names only the last pick.
+  /// Any other file is found by its record, never by an identity, which can
+  /// name another model's copy.
   ///
-  /// Where the engine opens it when the model is activated
+  /// By its record, where the engine opens it when the model is activated
   /// ([restoredFileLocation]): a file the app installed with `fromFile` in
   /// place, where it was recorded (on iOS, in the app's current container); a
   /// bundled resource in the iOS bundle, or core's copy of it on Android under
@@ -376,7 +392,10 @@ class MobileModelManager extends ModelFileManager
   /// read still counts, so the engine's open reports why instead of the model
   /// quietly not being active — as long as it can be seen at all: one in a
   /// directory the app may no longer list reads as not there.
-  Future<String?> _installedFileLocation(String filename) async {
+  Future<String?> _installedFileLocation(
+    String filename, {
+    ModelSource? picked,
+  }) async {
     final record = await ServiceRegistry.instance.modelRepository.loadModel(
       filename,
     );
@@ -397,7 +416,9 @@ class MobileModelManager extends ModelFileManager
       );
       return null;
     }
-    final location = await restoredFileLocation(record);
+    final location =
+        await pickedFileLocation(filename, picked) ??
+        await restoredFileLocation(record);
     if (location == null ||
         !await ServiceRegistry.instance.fileSystemService.fileExists(
           location,
@@ -428,15 +449,25 @@ class MobileModelManager extends ModelFileManager
     return null;
   }
 
+  /// The source an active identity recorded for a file, as it stored it;
+  /// null when it stored none (an identity older than the field) or one this
+  /// release cannot read.
+  static ModelSource? _pickOf(String? encoded) =>
+      encoded == null ? null : ModelSource.tryDecode(encoded);
+
   /// Where the active model's file [name] is: in its installation
   /// [installationId] when its identity names one, and only there (null when
   /// that installation, or the file, is gone: never another model's file of
-  /// the name); else by its record ([_installedFileLocation]).
+  /// the name); else by its record and the identity's [picked] source
+  /// ([_installedFileLocation]).
   Future<String?> _activeFileLocation(
     String name,
-    String? installationId,
-  ) async {
-    if (installationId == null) return _installedFileLocation(name);
+    String? installationId, {
+    ModelSource? picked,
+  }) async {
+    if (installationId == null) {
+      return _installedFileLocation(name, picked: picked);
+    }
     final files = await ServiceRegistry.instance.v2Storage?.filesOfInstallation(
       installationId,
     );
@@ -674,6 +705,7 @@ class MobileModelManager extends ModelFileManager
         final modelPath = await _activeFileLocation(
           record.modelFilename!,
           installationId,
+          picked: _pickOf(record.modelSource),
         );
         if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) return;
         String? tokenizerPath;
@@ -681,6 +713,7 @@ class MobileModelManager extends ModelFileManager
           tokenizerPath = await _activeFileLocation(
             record.tokenizerFilename!,
             installationId,
+            picked: _pickOf(record.tokenizerSource),
           );
           if (!_activeEmbeddingIdentityCoordinator.isLeaseCurrent(lease)) {
             return;
@@ -829,6 +862,7 @@ class MobileModelManager extends ModelFileManager
   Future<void> _restoreActiveSttModel() async {
     final prefs = await SharedPreferences.getInstance();
     final identity = ActiveIdentityStore.read(prefs, ActiveIdentityKind.stt);
+    final picks = ActiveIdentityStore.readWhole(prefs, ActiveIdentityKind.stt);
     final modelFilename = identity?[PreferencesKeys.activeSttFilename];
     final tokenizerFilename =
         identity?[PreferencesKeys.activeSttTokenizerFilename];
@@ -880,10 +914,15 @@ class MobileModelManager extends ModelFileManager
         await ServiceRegistry.instance.modelRepository.isInstalled(namespaced)
         ? namespaced
         : tokenizerFilename;
-    final modelPath = await _activeFileLocation(modelFilename, installationId);
+    final modelPath = await _activeFileLocation(
+      modelFilename,
+      installationId,
+      picked: _pickOf(picks?[PreferencesKeys.activeSttSource]),
+    );
     final tokenizerPath = await _activeFileLocation(
       tokenizerName,
       installationId,
+      picked: _pickOf(picks?[PreferencesKeys.activeSttTokenizerSource]),
     );
     if (modelPath == null || tokenizerPath == null) {
       restoreNotice(
@@ -911,13 +950,21 @@ class MobileModelManager extends ModelFileManager
       prefs,
       ActiveIdentityKind.decision,
     );
+    final picks = ActiveIdentityStore.readWhole(
+      prefs,
+      ActiveIdentityKind.decision,
+    );
     final name = identity?[PreferencesKeys.activeDecisionName];
     final filename = identity?[PreferencesKeys.activeDecisionFilename];
     if (name == null || filename == null) return;
     final installationId =
         identity?[PreferencesKeys.activeInstallationId] ??
         await _installationOfNames('decision', [filename]);
-    final path = await _activeFileLocation(filename, installationId);
+    final path = await _activeFileLocation(
+      filename,
+      installationId,
+      picked: _pickOf(picks?[PreferencesKeys.activeDecisionSource]),
+    );
     if (path == null) {
       restoreNotice(
         '[ModelManager] active decision restore: $filename is not installed '
@@ -986,7 +1033,11 @@ class MobileModelManager extends ModelFileManager
       }
     } else {
       for (final f in record.files) {
-        final path = await _activeFileLocation(f.filename, null);
+        final path = await _activeFileLocation(
+          f.filename,
+          null,
+          picked: f.source,
+        );
         if (path == null) {
           restoreNotice(
             '[ModelManager] active image generator restore: ${f.filename} '

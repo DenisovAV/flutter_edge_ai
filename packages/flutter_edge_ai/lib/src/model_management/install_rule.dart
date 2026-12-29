@@ -419,6 +419,35 @@ Future<String?> restoredFileLocation(repo.ModelInfo record) =>
       _ => _readLocation(record),
     };
 
+/// Where an active model's file [name] is in this run when its active
+/// identity says the app picked it with `fromFile`: [picked], the source the
+/// identity recorded, in the app's current container ([appFileLocationNow]).
+/// Null when [picked] is no app file, and the restore then reads [name]'s
+/// record ([restoredFileLocation]).
+///
+/// The record of a name is the last pick of it, and two roles can pick
+/// two files of one name (an LLM and a Whisper folder, each
+/// `genai_config.json`), so the record can name the other role's file. The
+/// identity names its own pick, and the app's file is no other model's:
+/// core never writes there. A path at core's own copy of [name] is not
+/// taken from an identity: that copy can be another model's file of the
+/// name. A file install storage v2 holds needs no check here: its name's
+/// record names that installation, and its restore never reaches this.
+Future<String?> pickedFileLocation(String name, ModelSource? picked) async {
+  if (kIsWeb || picked is! FileSource) return null;
+  final location = await appFileLocationNow(picked.path);
+  final fs = ServiceRegistry.instance.fileSystemService;
+  for (final coreCopy in [
+    await fs.getWriteTargetPath(name),
+    await fs.getReadTargetPath(name),
+  ]) {
+    if (path.equals(path.normalize(coreCopy), path.normalize(location))) {
+      return null;
+    }
+  }
+  return location;
+}
+
 /// The one answer to where [record]'s file is; [inBundle] finds a resource
 /// of the iOS bundle.
 Future<String?> _locate(

@@ -16,7 +16,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_edge_ai/src/decision_model/decision_model_registry.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
+import 'package:flutter_edge_ai/src/image_gen/image_generator_registry.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
@@ -26,6 +28,9 @@ import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/mobile/flutter_edge_ai_mobile.dart'
     show MobileModelManager, ModelFileSystemManager;
+
+import '../catalog/catalog_fixtures.dart'
+    show CatalogDecisionProvider, CatalogImageGeneratorProvider;
 
 /// Over the 1 MB floor install validation applies to model files.
 final _modelBytes = Uint8List(1024 * 1024 + 1);
@@ -279,25 +284,20 @@ void main() {
       expect(spec?.modelSource, FileSource(file.path));
     });
 
-    test(
-      'the identity\'s source is not followed; the file\'s record decides',
-      () async {
-        // A record written by an older release, or a re-activated restored
-        // spec, can carry a path that is not where this file is installed.
-        final file = await coreDirFile('gemma.task', _modelBytes);
-        await saveRecord(
-          'gemma.task',
-          NetworkSource('https://example.com/gemma.task'),
-        );
-        final other = userFile('qwen.task', _modelBytes);
-        await writeInferenceIdentity('gemma.task', FileSource(other.path));
+    test('an identity naming core\'s own copy of the name is not followed; the '
+        'file\'s record decides', () async {
+      // A re-activated restored spec can carry core's copy as its source,
+      // and that copy can be another model's file of the name now.
+      final copy = await coreDirFile('gemma.task', _modelBytes);
+      final picked = userFile('gemma.task', _modelBytes);
+      await installedInPlace('gemma.task', picked, repo.ModelType.inference);
+      await writeInferenceIdentity('gemma.task', FileSource(copy.path));
 
-        final spec =
-            (await restart()).activeInferenceModel as InferenceModelSpec?;
+      final spec =
+          (await restart()).activeInferenceModel as InferenceModelSpec?;
 
-        expect(spec?.modelSource, FileSource(file.path));
-      },
-    );
+      expect(spec?.modelSource, FileSource(picked.path));
+    });
 
     test('a file with the same name elsewhere does not stand in for a '
         'fromFile model that is gone', () async {
@@ -591,31 +591,30 @@ void main() {
       expect((await restart()).activeEmbeddingModel, isNull);
     });
 
-    test('the identity\'s sources are not followed; the files\' records '
-        'decide', () async {
+    test('the identity\'s picks are followed while their files are there, '
+        'whatever the records of the names say now', () async {
       File pickedIn(String dir, String name, Uint8List bytes) =>
           File('${userDir.path}/$dir/$name')
             ..createSync(recursive: true)
             ..writeAsBytesSync(bytes);
+      final model = pickedIn('old', 'embedder.tflite', _modelBytes);
+      final tokenizer = pickedIn('old', 'sentencepiece.model', _tokenizerBytes);
       final installation = await FlutterEdgeAi.installEmbedder()
-          .modelFromFile(pickedIn('old', 'embedder.tflite', _modelBytes).path)
-          .tokenizerFromFile(
-            pickedIn('old', 'sentencepiece.model', _tokenizerBytes).path,
-          )
+          .modelFromFile(model.path)
+          .tokenizerFromFile(tokenizer.path)
           .install();
-      // The records say where the files are installed; the identity still
-      // names the old copies, which are there too.
-      final model = pickedIn('new', 'embedder.tflite', _modelBytes);
-      final tokenizer = pickedIn('new', 'sentencepiece.model', _tokenizerBytes);
+      // Another role's pick of the names repoints their records.
       final [modelFile, tokenizerFile] = installation.spec.files;
       await saveRecord(
         modelFile.filename,
-        FileSource(model.path),
+        FileSource(pickedIn('new', 'embedder.tflite', _modelBytes).path),
         type: repo.ModelType.embedding,
       );
       await saveRecord(
         tokenizerFile.filename,
-        FileSource(tokenizer.path),
+        FileSource(
+          pickedIn('new', 'sentencepiece.model', _tokenizerBytes).path,
+        ),
         type: repo.ModelType.embedding,
       );
 
@@ -896,6 +895,297 @@ void main() {
       picked.deleteSync();
 
       await expectLater(installTask(picked), throwsA(anything));
+    });
+  });
+
+  // Two roles can pick two files of one name: an ORT-GenAI LLM folder and a
+  // Whisper folder both load from `genai_config.json`. The record of the name
+  // is the last pick; each role's active identity names its own. A restart
+  // restores each model from the file its identity picked (rule R, #1106).
+  group('two roles pick files of one name', () {
+    File pickedIn(String dir, String name, Uint8List bytes) =>
+        File('${userDir.path}/$dir/$name')
+          ..createSync(recursive: true)
+          ..writeAsBytesSync(bytes);
+
+    Future<void> installLlm(File config) => FlutterEdgeAi.installModel(
+      modelType: ModelType.general,
+      fileType: ModelFileType.onnx,
+    ).fromFile(config.path).install();
+
+    Future<void> installWhisper(File config, File tokenizer) =>
+        FlutterEdgeAi.installStt()
+            .modelFromFile(config.path)
+            .tokenizerFromFile(tokenizer.path)
+            .ofType(SttModelType.whisper)
+            .install();
+
+    Future<String?> recordedPath(String name) async =>
+        switch ((await ServiceRegistry.instance.modelRepository.loadModel(name))
+            ?.source) {
+          FileSource(:final path) => path,
+          _ => null,
+        };
+
+    for (final llmFirst in [true, false]) {
+      test('an LLM folder and a Whisper folder are each restored from their '
+          'own (${llmFirst ? 'LLM' : 'Whisper'} first)', () async {
+        final llm = pickedIn('qwen', 'genai_config.json', _tokenizerBytes);
+        final whisper = pickedIn(
+          'whisper',
+          'genai_config.json',
+          _tokenizerBytes,
+        );
+        final tokenizer = pickedIn(
+          'whisper',
+          'tokenizer.json',
+          _tokenizerBytes,
+        );
+        if (llmFirst) {
+          await installLlm(llm);
+          await installWhisper(whisper, tokenizer);
+        } else {
+          await installWhisper(whisper, tokenizer);
+          await installLlm(llm);
+        }
+        // What the current release leaves: the record names the last pick.
+        expect(
+          await recordedPath('genai_config.json'),
+          llmFirst ? whisper.path : llm.path,
+        );
+
+        final restarted = await restart();
+
+        final inference = restarted.activeInferenceModel as InferenceModelSpec?;
+        final stt = restarted.activeSttModel as SttModelSpec?;
+        expect(inference?.modelSource, FileSource(llm.path));
+        expect(stt?.modelSource, FileSource(whisper.path));
+        expect(stt?.tokenizerSource, FileSource(tokenizer.path));
+      });
+    }
+
+    test('an LLM and an embedder of one file name are each restored from '
+        'their own', () async {
+      final llm = pickedIn('llm', 'model.tflite', _modelBytes);
+      final embedder = pickedIn('embedder', 'model.tflite', _modelBytes);
+      final tokenizer = pickedIn(
+        'embedder',
+        'sentencepiece.model',
+        _tokenizerBytes,
+      );
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromFile(llm.path).install();
+      await FlutterEdgeAi.installEmbedder()
+          .modelFromFile(embedder.path)
+          .tokenizerFromFile(tokenizer.path)
+          .install();
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+        FileSource(llm.path),
+      );
+      final restoredEmbedder =
+          restarted.activeEmbeddingModel as EmbeddingModelSpec?;
+      expect(restoredEmbedder?.modelSource, FileSource(embedder.path));
+      expect(restoredEmbedder?.tokenizerSource, FileSource(tokenizer.path));
+    });
+
+    for (final embedderFirst in [true, false]) {
+      test('an embedder and a decision model of one file name are each '
+          'restored from their own '
+          '(${embedderFirst ? 'embedder' : 'decision model'} first)', () async {
+        final embedder = pickedIn('embedder', 'model.litertlm', _modelBytes);
+        final decision = pickedIn('decision', 'model.litertlm', _modelBytes);
+        DecisionModelRegistry.instance.registerAll([CatalogDecisionProvider()]);
+        addTearDown(DecisionModelRegistry.instance.reset);
+        Future<void> installEmbedder() => FlutterEdgeAi.installEmbedder()
+            .modelFromFile(embedder.path)
+            .install();
+        Future<void> installDecision() => FlutterEdgeAi.installDecisionModel()
+            .fromFile(decision.path)
+            .install();
+        if (embedderFirst) {
+          await installEmbedder();
+          await installDecision();
+        } else {
+          await installDecision();
+          await installEmbedder();
+        }
+
+        final restarted = await restart();
+
+        expect(
+          (restarted.activeEmbeddingModel as EmbeddingModelSpec?)?.modelSource,
+          FileSource(embedder.path),
+        );
+        expect(
+          (restarted.activeDecisionModel as DecisionModelSpec?)
+              ?.files
+              .single
+              .source,
+          FileSource(decision.path),
+        );
+      });
+    }
+
+    test('an LLM and an image generator of one file name are each restored '
+        'from their own', () async {
+      ImageGeneratorRegistry.instance.registerAll([
+        CatalogImageGeneratorProvider(),
+      ]);
+      addTearDown(ImageGeneratorRegistry.instance.reset);
+      final image = pickedIn('image', 'model.gguf', _modelBytes);
+      final llm = pickedIn('llm', 'model.gguf', _modelBytes);
+      await FlutterEdgeAi.installImageGenerator()
+          .fromFile(image.path)
+          .install();
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.general,
+        fileType: ModelFileType.gguf,
+      ).fromFile(llm.path).install();
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+        FileSource(llm.path),
+      );
+      expect(
+        (restarted.activeImageGenModel as ImageGenModelSpec?)
+            ?.files
+            .single
+            .source,
+        FileSource(image.path),
+      );
+    });
+
+    test('a pick whose file is gone is not restored, and the other role\'s '
+        'file of the name does not stand in for it', () async {
+      final llm = pickedIn('qwen', 'genai_config.json', _tokenizerBytes);
+      final whisper = pickedIn('whisper', 'genai_config.json', _tokenizerBytes);
+      await installLlm(llm);
+      await installWhisper(
+        whisper,
+        pickedIn('whisper', 'tokenizer.json', _tokenizerBytes),
+      );
+      llm.deleteSync();
+
+      final restarted = await restart();
+
+      expect(restarted.activeInferenceModel, isNull);
+      expect(
+        (restarted.activeSttModel as SttModelSpec?)?.modelSource,
+        FileSource(whisper.path),
+      );
+    });
+
+    test(
+      'the name both share is not uninstalled under the other role\'s '
+      'model; that role\'s own uninstall leaves the first restorable',
+      () async {
+        final llm = pickedIn('qwen', 'genai_config.json', _tokenizerBytes);
+        final whisper = pickedIn(
+          'whisper',
+          'genai_config.json',
+          _tokenizerBytes,
+        );
+        await installLlm(llm);
+        await installWhisper(
+          whisper,
+          pickedIn('whisper', 'tokenizer.json', _tokenizerBytes),
+        );
+
+        await expectLater(
+          FlutterEdgeAi.uninstallModel('genai_config.json'),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('uninstallStt'),
+            ),
+          ),
+        );
+        await FlutterEdgeAi.uninstallStt();
+
+        final restarted = await restart();
+        expect(
+          (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+          FileSource(llm.path),
+        );
+        expect(restarted.activeSttModel, isNull);
+        expect(llm.existsSync() && whisper.existsSync(), isTrue);
+      },
+    );
+
+    test('per-field identity keys of a release before 2.1.1 are not '
+        'followed: the record decides', () async {
+      // Written one by one, those keys can pair one model's file name with
+      // another model's source.
+      final picked = pickedIn('old', 'gemma.task', _modelBytes);
+      final recorded = pickedIn('new', 'gemma.task', _modelBytes);
+      await installedInPlace('gemma.task', recorded, repo.ModelType.inference);
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        PreferencesKeys.activeInferenceModelType,
+        ModelType.gemmaIt.name,
+      );
+      await prefs.setString(
+        PreferencesKeys.activeInferenceFileType,
+        ModelFileType.task.name,
+      );
+      await prefs.setString(
+        PreferencesKeys.activeInferenceFilename,
+        'gemma.task',
+      );
+      await prefs.setString(
+        PreferencesKeys.activeInferenceSource,
+        FileSource(picked.path).encode(),
+      );
+
+      final spec =
+          (await restart()).activeInferenceModel as InferenceModelSpec?;
+
+      expect(spec?.modelSource, FileSource(recorded.path));
+    });
+
+    test('the STT tokenizer follows its identity too', () async {
+      final whisper = pickedIn('whisper', 'genai_config.json', _tokenizerBytes);
+      final tokenizer = pickedIn('whisper', 'tokenizer.json', _tokenizerBytes);
+      await installWhisper(whisper, tokenizer);
+      final spec =
+          (await ServiceRegistry.instance.modelRepository.listInstalled())
+              .firstWhere((r) => r.id.endsWith('tokenizer.json'));
+      await saveRecord(
+        spec.id,
+        FileSource(pickedIn('other', 'tokenizer.json', _tokenizerBytes).path),
+        type: repo.ModelType.stt,
+      );
+
+      final stt = (await restart()).activeSttModel as SttModelSpec?;
+
+      expect(stt?.tokenizerSource, FileSource(tokenizer.path));
+    });
+
+    test('the LoRA follows its identity too', () async {
+      final model = pickedIn('model', 'picked-model.task', _modelBytes);
+      final lora = pickedIn('lora', 'adapter.bin', _tokenizerBytes);
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromFile(model.path).withLoraFromFile(lora.path).install();
+      await saveRecord(
+        installation.spec.files[1].filename,
+        FileSource(pickedIn('other', 'adapter.bin', _tokenizerBytes).path),
+      );
+
+      final spec =
+          (await restart()).activeInferenceModel as InferenceModelSpec?;
+
+      expect(spec?.loraSource, FileSource(lora.path));
     });
   });
 

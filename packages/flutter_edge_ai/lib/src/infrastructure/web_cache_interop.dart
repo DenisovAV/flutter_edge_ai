@@ -168,8 +168,7 @@ class WebCacheInterop {
   /// The URL is the entry's own body (`Response.blob()`), never a copy made
   /// here. In Chrome 159 that body is a reference to the cache entry on disk
   /// (`chrome://blob-internals` lists it as a "readable data handle"), so it
-  /// takes no blob memory; Firefox and Safari make their own copy, as they
-  /// did of the old one. The old path, `cache_api.js`'s `cacheGetBlobUrl`
+  /// takes no blob memory (Firefox and Safari not measured). The old path, `cache_api.js`'s `cacheGetBlobUrl`
   /// copying the body into a new `Blob`, needed the whole model in Chrome's
   /// blob memory, which until Chrome has computed its storage limits,
   /// shortly after start, is 500 MiB with no disk (Chrome 159): a 523 MB
@@ -198,10 +197,9 @@ class WebCacheInterop {
     } catch (e) {
       // Release builds too: the caller drops the entry's record and the
       // model is downloaded again, which the app would otherwise not see.
-      // ignore: avoid_print
-      print(
-        '[flutter_edge_ai] WARNING: the cached copy of $url could not be '
-        'read ($e); it is treated as not cached.',
+      warnInRelease(
+        'the cached copy of $url could not be read ($e); it is treated as '
+        'not cached.',
       );
       return null;
     }
@@ -311,14 +309,15 @@ class WebCacheInterop {
 
   /// Reads [body] to its end into a `Blob` and returns a blob URL for it.
   ///
-  /// `WebStorageMode.none`'s path. A `Blob` built from a stream is not held
-  /// to the 500 MiB that Chrome allows a `Blob` built from bytes until it has
-  /// computed its storage limits ([getBlobUrl]): Chrome 159's
-  /// `BlobBuilderFromStream::Start` waits for those limits first and writes
-  /// large bodies to disk. Measured on a cold Chrome 159 with a 523 MB body
-  /// and 2 MiB of other blobs: 6 of 6 loads. Building it from the body's
-  /// bytes instead (`arrayBuffer()`, then `new Blob`) would bring the limit
-  /// back.
+  /// How `WebStorageMode.none` registers a download, which that mode makes on
+  /// every load without looking up the Cache API. A `Blob` built from a
+  /// stream is not held to the 500 MiB that Chrome allows a `Blob` built from
+  /// bytes until it has computed its storage limits ([getBlobUrl]): in
+  /// Chrome 159, `BlobBuilderFromStream::Start` waits for those limits first
+  /// and writes large bodies to disk. Measured on a cold Chrome 159 with a
+  /// 523 MB body and 2 MiB of other blobs: 6 of 6 loads. Building it from the
+  /// body's bytes instead (`arrayBuffer()`, then `new Blob`) would bring the
+  /// limit back.
   Future<String> createBlobUrl(WebModelBody body) async {
     try {
       final blob = await _Response(body.body, null).blob().toDart;

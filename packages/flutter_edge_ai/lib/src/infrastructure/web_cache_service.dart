@@ -471,16 +471,21 @@ class WebCacheService {
   ///
   /// An empty body is refused with [StateError] (and not left in the cache).
   ///
+  /// [lookUp] false skips the cache lookup, for a caller that has just made
+  /// it ([WebDownloadService]).
+  ///
   /// Returns: Stream of progress percentages (0-100)
   Stream<int> getOrCacheAndRegisterWithProgress({
     required String cacheKey,
     required Future<WebModelBody> Function(void Function(double) onProgress)
     loader,
     required String targetPath,
+    bool lookUp = true,
   }) async* {
     try {
-      // 1. Check cache first (only if caching enabled)
-      if (enableCache) {
+      // 1. Check cache first (only if caching enabled and the caller has not
+      // just looked: each lookup reads the whole entry).
+      if (enableCache && lookUp) {
         final cachedBlobUrl = await getCachedBlobUrl(cacheKey);
         if (cachedBlobUrl != null) {
           edgeAiLog('[WebCacheService] ✅ Found in cache: $cacheKey');

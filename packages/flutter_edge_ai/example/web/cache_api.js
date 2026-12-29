@@ -25,8 +25,8 @@ window.cacheHas = async function(cacheName, url) {
 /**
  * Get blob URL from cached data
  *
- * flutter_edge_ai 2.9.8 and later read the Cache API themselves and no
- * longer call this; it stays for older releases that load this file.
+ * flutter_edge_ai reads the Cache API itself and no longer calls this; it
+ * stays for the older releases that do.
  * @param {string} cacheName - Name of the cache
  * @param {string} url - URL to retrieve
  * @returns {Promise<string|null>} Blob URL or null if not found/error

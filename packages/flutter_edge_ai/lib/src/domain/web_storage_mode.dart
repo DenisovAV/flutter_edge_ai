@@ -5,8 +5,9 @@
 enum WebStorageMode {
   /// Cache API with Blob URLs (default) - for models <2GB
   ///
-  /// Uses browser Cache API for persistent storage. Models are downloaded
-  /// as ArrayBuffer and converted to Blob URLs for MediaPipe.
+  /// Uses browser Cache API for persistent storage. A download streams into
+  /// the Cache API, and the engine loads the model from a Blob URL of its
+  /// cache entry.
   ///
   /// Advantages:
   /// - Fast model loading (cached in browser)
@@ -14,8 +15,8 @@ enum WebStorageMode {
   /// - Works offline after initial download
   ///
   /// Limitations:
-  /// - ArrayBuffer size limit (~2GB in most browsers)
-  /// - Not suitable for large models (E4B, 7B, 27B)
+  /// - Held to the origin's Cache API quota
+  /// - Large models (E4B, 7B, 27B) use [streaming]
   ///
   /// Use for: Gemma 2B, 3N models, most quantized models
   cacheApi,

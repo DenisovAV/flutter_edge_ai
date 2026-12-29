@@ -35,7 +35,12 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show kIsWasm;
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_interop_stub.dart'
     if (dart.library.js_interop) 'package:flutter_edge_ai/src/infrastructure/web_cache_interop.dart';
+import 'package:flutter_edge_ai/src/domain/web_storage_mode.dart';
+import 'package:flutter_edge_ai/src/model_management/cancel_token.dart';
+import 'package:flutter_edge_ai/src/infrastructure/blob_url_manager.dart';
+import 'package:flutter_edge_ai/src/infrastructure/url_utils.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_cache_service.dart';
+import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_js_interop.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
@@ -134,13 +139,14 @@ String _serve(List<Uint8List> parts) {
 /// Counts, until the test ends, the page's calls that would copy a body into
 /// a `Blob` built from bytes (`Response.prototype.arrayBuffer`, `new Blob`)
 /// and `Response.prototype.blob`. [blobResult], when given, is what
-/// `Response.prototype.blob` resolves to instead of the body.
+/// `Response.prototype.blob` resolves to instead of the body: a JS expression
+/// that sees `counts`, `blob` (the original) and `Blob0` (the original `Blob`).
 _CopySpy _spyOnCopies({String? blobResult}) {
   final spy = globalContext.callMethod<JSObject>(
     'eval'.toJS,
     '''
     (() => {
-      const counts = { arrayBuffer: 0, newBlob: 0, blob: 0 };
+      const counts = { arrayBuffer: 0, newBlob: 0, blob: 0, pulls: 0 };
       const P = Response.prototype;
       const arrayBuffer = P.arrayBuffer, blob = P.blob, Blob0 = window.Blob;
       P.arrayBuffer = function () { counts.arrayBuffer++; return arrayBuffer.call(this); };
@@ -165,10 +171,37 @@ extension type _CopySpy._(JSObject _) implements JSObject {
   external int get arrayBuffer;
   external int get newBlob;
   external int get blob;
+  external int get pulls;
   @JS('restore')
   external void _restore();
   void restore() => _restore();
 }
+
+/// Evaluates web_page_script_stand_ins.js, the page scripts' calls core
+/// makes (`cacheHas` among them) over the page's real Cache API.
+Future<void> _loadPageScriptStandIns() async {
+  final response = await (globalContext.callMethod<JSPromise<JSObject>>(
+    'fetch'.toJS,
+    'web_page_script_stand_ins.js'.toJS,
+  )).toDart;
+  expect(response.getProperty<JSBoolean>('ok'.toJS).toDart, isTrue);
+  final text = await response
+      .callMethod<JSPromise<JSString>>('text'.toJS)
+      .toDart;
+  globalContext.callMethod<JSAny?>('eval'.toJS, text);
+}
+
+/// A [_spyOnCopies] `blobResult`: a real `Blob` whose stream gives one chunk,
+/// then fails as Chrome 159 fails the read of a damaged entry ("TypeError:
+/// network error"); each pull is counted.
+const _damagedBlob = """(() => {
+  const b = new Blob0([new Uint8Array(16)]);
+  b.stream = () => new ReadableStream({
+    start(c) { c.enqueue(new Uint8Array(8)); },
+    pull(c) { counts.pulls++; c.error(new TypeError('network error')); },
+  });
+  return Promise.resolve(b);
+})()""";
 
 /// Runs [body], returning what it printed.
 Future<(T, List<String>)> _printed<T>(Future<T> Function() body) async {
@@ -186,6 +219,31 @@ Future<(T, List<String>)> _printed<T>(Future<T> Function() body) async {
 Future<Uint8List> _readAll(WebModelBody body) async {
   final response = _Response(body.body as JSObject);
   return (await response.arrayBuffer().toDart).toDart.asUint8List();
+}
+
+/// A [WebJsInterop] whose `fetchBody` of a URL in [_served] fetches its
+/// `blob:` URL instead (the Cache API refuses `blob:` keys), and records it.
+class _ServingJsInterop extends WebJsInterop {
+  _ServingJsInterop(this._served);
+
+  final Map<String, String> _served;
+  final fetched = <String>[];
+
+  @override
+  Future<WebModelBody> fetchBody(
+    String url, {
+    String? authToken,
+    void Function(double progress)? onProgress,
+    Future<void>? cancelled,
+  }) {
+    fetched.add(url);
+    return super.fetchBody(
+      _served[url] ?? url,
+      authToken: authToken,
+      onProgress: onProgress,
+      cancelled: cancelled,
+    );
+  }
 }
 
 void main() {
@@ -457,21 +515,14 @@ void main() {
       },
     );
 
-    test('an entry whose body cannot be read to its end is not cached, '
-        'with a warning in every build', () async {
+    test('getBlobUrl of an entry whose body cannot be read to its end is '
+        'null, with a warning in every build', () async {
       final (cacheService, _) = await service(enableCache: true);
       await cacheService.cacheModel(
         cacheKey,
         WebModelBody.ofBytes(_pattern(4096)),
       );
-      // What Chrome gives for a damaged entry: its body fails at the end of
-      // the read ("TypeError: network error", measured on Chrome 159).
-      _spyOnCopies(
-        blobResult: '''Promise.resolve({ stream: () => new ReadableStream({
-          start(c) { c.enqueue(new Uint8Array(8)); },
-          pull(c) { c.error(new TypeError('network error')); },
-        }) })''',
-      );
+      final spy = _spyOnCopies(blobResult: _damagedBlob);
 
       // The debug log is off: the warning is printed whatever it says, so a
       // release build, where that log is compiled out, prints it too.
@@ -482,11 +533,105 @@ void main() {
         () => WebCacheInterop().getBlobUrl(WebCacheService.cacheName, cacheKey),
       );
 
+      // Read past its first chunk, where the damage shows.
+      expect(spy.pulls, 1);
       expect(url, isNull);
       expect(printed, hasLength(1));
       expect(printed.single, contains('WARNING'));
       expect(printed.single, contains(cacheKey));
       expect(printed.single, contains('network error'));
+    });
+
+    test('a damaged cached model is downloaded again and its entry '
+        'replaced', () async {
+      // `WebCacheService` asks the page's `cacheHas` (cache_api.js) first.
+      await _loadPageScriptStandIns();
+      final (cacheService, fileSystem) = await service(enableCache: true);
+      const url = 'https://example.com/web-model-body-damaged.bin';
+      final fresh = _pattern(48 * 1024);
+      await WebCacheInterop().put(
+        WebCacheService.cacheName,
+        UrlUtils.normalizeUrl(url),
+        WebModelBody.ofBytes(_pattern(48 * 1024, offset: 7)),
+      );
+      final jsInterop = _ServingJsInterop({
+        url: _serve([fresh]),
+      });
+      final download = WebDownloadService(
+        fileSystem,
+        jsInterop,
+        BlobUrlManager(jsInterop, fileSystem),
+        cacheService,
+      );
+      // The first read of the entry fails as a damaged one does; the read of
+      // the entry the download stores is a real one.
+      final spy = _spyOnCopies(
+        blobResult: 'counts.blob === 1 ? $_damagedBlob : blob.call(this)',
+      );
+      final level = edgeAiLogLevel;
+      edgeAiLogLevel = EdgeAiLogLevel.none;
+      addTearDown(() => edgeAiLogLevel = level);
+
+      final (progress, printed) = await _printed(
+        () => download.downloadWithProgress(url, 'damaged.bin').toList(),
+      );
+      spy.restore();
+
+      expect(progress.last, 100);
+      expect(jsInterop.fetched, [url]);
+      // The damaged entry once, the stored download once: never twice before
+      // the download.
+      expect(spy.blob, 2);
+      expect(printed, hasLength(1));
+      expect(printed.single, contains('network error'));
+      final registered = fileSystem.getUrl('damaged.bin')!;
+      expect(await _readAll(await WebJsInterop().fetchBody(registered)), fresh);
+      final cache = await _caches.open(WebCacheService.cacheName.toJS).toDart;
+      final entry = await cache.match(UrlUtils.normalizeUrl(url).toJS).toDart;
+      expect((await entry!.arrayBuffer().toDart).toDart.asUint8List(), fresh);
+    });
+
+    test('a cancel while a cached model is read is a cancel, '
+        'with nothing registered', () async {
+      await _loadPageScriptStandIns();
+      final (cacheService, fileSystem) = await service(enableCache: true);
+      const url = 'https://example.com/web-model-body-cancelled.bin';
+      await WebCacheInterop().put(
+        WebCacheService.cacheName,
+        UrlUtils.normalizeUrl(url),
+        WebModelBody.ofBytes(_pattern(4096)),
+      );
+      final jsInterop = _ServingJsInterop({});
+      final download = WebDownloadService(
+        fileSystem,
+        jsInterop,
+        BlobUrlManager(jsInterop, fileSystem),
+        cacheService,
+      );
+      final token = CancelToken();
+      globalContext['__cancelDuringRead'] = (() => token.cancel()).toJS;
+      addTearDown(() => globalContext.delete('__cancelDuringRead'.toJS));
+      // The entry's read: one chunk, the cancel, then its end.
+      _spyOnCopies(
+        blobResult: """(() => {
+          const b = new Blob0([new Uint8Array(16)]);
+          b.stream = () => new ReadableStream({
+            start(c) { c.enqueue(new Uint8Array(16)); },
+            pull(c) { window.__cancelDuringRead(); c.close(); },
+          });
+          return Promise.resolve(b);
+        })()""",
+      );
+
+      await expectLater(
+        download
+            .downloadWithProgress(url, 'cancelled.bin', cancelToken: token)
+            .drain<void>(),
+        throwsA(isA<DownloadCancelledException>()),
+      );
+      expect(token.isCancelled, isTrue);
+      expect(jsInterop.fetched, isEmpty);
+      expect(fileSystem.getUrl('cancelled.bin'), isNull);
     });
 
     test('without the cache a download becomes a Blob from its stream, '
@@ -505,6 +650,42 @@ void main() {
       expect(spy.newBlob, 0);
       addTearDown(() => _revokeObjectUrl(url.toJS));
       expect(await _readAll(await WebJsInterop().fetchBody(url)), bytes);
+    });
+
+    test('WebStorageMode.none downloads a network model even when the '
+        'Cache API holds an entry for its URL', () async {
+      // `WebCacheService` asks the page's `cacheHas` (cache_api.js) first.
+      await _loadPageScriptStandIns();
+      final (cacheService, fileSystem) = await service(enableCache: false);
+      const url = 'https://example.com/web-model-body-none-mode.bin';
+      final fresh = _pattern(48 * 1024);
+      // What an earlier cacheApi install of the same URL left behind.
+      final stale = _pattern(48 * 1024, offset: 7);
+      await WebCacheInterop().put(
+        WebCacheService.cacheName,
+        UrlUtils.normalizeUrl(url),
+        WebModelBody.ofBytes(stale),
+      );
+      final jsInterop = _ServingJsInterop({
+        url: _serve([fresh]),
+      });
+      final download = WebDownloadService(
+        fileSystem,
+        jsInterop,
+        BlobUrlManager(jsInterop, fileSystem),
+        cacheService,
+        webStorageMode: WebStorageMode.none,
+      );
+
+      final progress = await download
+          .downloadWithProgress(url, 'none-mode.bin')
+          .toList();
+
+      expect(progress.last, 100);
+      expect(jsInterop.fetched, [url]);
+      // The downloaded bytes, not the entry's.
+      final registered = fileSystem.getUrl('none-mode.bin')!;
+      expect(await _readAll(await WebJsInterop().fetchBody(registered)), fresh);
     });
 
     test('a body from Dart bytes is cached too', () async {

@@ -469,6 +469,10 @@ base class OnnxSession extends InferenceModelSession {
 
   @override
   Future<void> stopGeneration() {
+    // A closed legacy session shares its key with the session that replaced
+    // it, so its stop would stop that session's turn; closeSession stops this
+    // session's own turn through the client.
+    if (isClosing) return Future.value();
     _stoppedThisTurn = true;
     return client.stopGeneration(sessionId: sessionId);
   }

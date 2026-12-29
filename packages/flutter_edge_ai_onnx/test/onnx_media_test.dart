@@ -936,20 +936,28 @@ void main() {
       final session = await model.openSession(systemInstruction: 'be brief');
       await session.addQueryChunk(context({'throw': true}));
       await expectLater(session.getResponse(), throwsA(isA<StateError>()));
+      // The turn numbers say no turn after the first starts the session
+      // again: a restart would lose the context (turn=1 again), even though
+      // the restarted session would hold the instruction too.
       await session.addQueryChunk(context({'dropGenerator': true}));
-      expect(await session.getResponse(), contains('[system=be brief]'));
+      expect(
+        await session.getResponse(),
+        '[session=1 turn=2][system=be brief]',
+      );
       await session.addQueryChunk(context({'untilStopped': true}));
       // ignore: invalid_use_of_protected_member
       final stopped = session.startTurn();
       final text = stopped.text.join();
       await logged('generate:1', times: 3);
       await session.stopGeneration();
-      expect(await text, contains('[system=be brief]'));
-      for (var i = 0; i < 2; i++) {
+      expect(await text, '[session=1 turn=3][system=be brief]');
+      // The stopped turn streamed no reply and is taken back: the next one
+      // is turn 3 again, on the same session.
+      for (final turn in [3, 4]) {
         await session.addQueryChunk(context());
         expect(
           await session.getResponse(),
-          allOf(contains('[system=be brief]'), isNot(contains('|'))),
+          '[session=1 turn=$turn][system=be brief]',
         );
       }
     });
@@ -1074,6 +1082,33 @@ void main() {
       await oldDone;
       expect(await text, isEmpty);
       expect(await turn.end, TurnEnd.stopped);
+    });
+
+    test('createSession: a stop of a closed legacy session does not stop the '
+        'next session\'s turn', () async {
+      final old = await model.createSession();
+      final session = await model.createSession();
+      expect(old.isClosed, isTrue);
+      final busy = await model.openSession();
+      final (reply: busyReply) = await hold(busy);
+      await session.addQueryChunk(
+        Message.text(
+          text: jsonEncode({
+            'chunks': ['sent'],
+          }),
+          isUser: true,
+        ),
+      );
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final text = turn.text.join();
+      // The new session's turn waits behind [busy], on the legacy session's
+      // lane: a stop filed there would stop it.
+      await old.stopGeneration();
+      release();
+      expect(await busyReply, 'ok');
+      expect(await text, 'sent');
+      expect(await turn.end, TurnEnd.endOfSequence);
     });
 
     // The text ends only once the worker's count is in, so a message staged

@@ -54,20 +54,18 @@ enum ActiveIdentityKind {
 /// model's weights with another model's tokenizer and type. One
 /// `setString` cannot be interrupted halfway.
 abstract final class ActiveIdentityStore {
+  /// Whether the identity of [kind] is stored in one write (this release's
+  /// form). Only such an identity's sources are its own: the per-field keys
+  /// of releases before 2.1.1 were written one by one and can pair one
+  /// model's file name with another model's source.
+  static bool isOneWrite(SharedPreferences prefs, ActiveIdentityKind kind) =>
+      prefs.getString(kind.key) != null;
+
   /// The identity of [kind], or null when none is stored.
   ///
   /// Prefers the one-key record. Without it, falls back to the per-field keys
   /// older releases wrote, so an upgrade keeps the active model; those can be
   /// a mix, which the caller has to check (see [sttModelMatchesSource]).
-  /// The identity of [kind] when it was written in one write (this release's
-  /// form), else null. Only such an identity's sources are its own: the
-  /// per-field keys of releases before 2.1.1 were written one by one and can
-  /// pair one model's file name with another model's source.
-  static Map<String, String>? readWhole(
-    SharedPreferences prefs,
-    ActiveIdentityKind kind,
-  ) => prefs.getString(kind.key) == null ? null : read(prefs, kind);
-
   static Map<String, String>? read(
     SharedPreferences prefs,
     ActiveIdentityKind kind,

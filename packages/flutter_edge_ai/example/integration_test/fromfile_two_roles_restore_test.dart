@@ -126,12 +126,17 @@ Future<void> _expectEachFromItsOwn() async {
   expect(_seen['stt tokenizer'], f.tokenizer.path);
 }
 
+/// Uninstalls both models and deletes the folders; the folders go even when
+/// an uninstall throws.
 Future<void> _cleanUp() async {
-  await FlutterEdgeAi.uninstallStt();
-  await FlutterEdgeAi.uninstallModel('genai_config.json');
-  final f = await _folders();
-  final dir = f.llm.parent.parent;
-  if (dir.existsSync()) dir.deleteSync(recursive: true);
+  try {
+    await FlutterEdgeAi.uninstallStt();
+    await FlutterEdgeAi.uninstallModel('genai_config.json');
+  } finally {
+    final f = await _folders();
+    final dir = f.llm.parent.parent;
+    if (dir.existsSync()) dir.deleteSync(recursive: true);
+  }
 }
 
 void main() {
@@ -142,7 +147,15 @@ void main() {
     sttBackends: [_RecordingStt()],
   );
 
-  if (_phase == 'install') {
+  if (!const ['', 'install', 'restore'].contains(_phase) ||
+      !const ['llm-first', 'stt-first'].contains(_order)) {
+    testWidgets('PHASE and ORDER are ones this test knows', (_) async {
+      fail(
+        'PHASE "$_phase" (install, restore or unset), ORDER "$_order" '
+        '(llm-first or stt-first)',
+      );
+    });
+  } else if (_phase == 'install') {
     testWidgets('install: an LLM folder and a Whisper folder ($_order)', (
       _,
     ) async {
@@ -154,14 +167,14 @@ void main() {
     testWidgets('restore after a restart: each model from its own folder', (
       _,
     ) async {
-      await initialize();
-      final f = await _folders();
-      expect(
-        f.llm.existsSync() && f.whisper.existsSync(),
-        isTrue,
-        reason: 'run PHASE=install first',
-      );
       try {
+        await initialize();
+        final f = await _folders();
+        expect(
+          f.llm.existsSync() && f.whisper.existsSync(),
+          isTrue,
+          reason: 'run PHASE=install first',
+        );
         await _expectEachFromItsOwn();
       } finally {
         await _cleanUp();

@@ -267,10 +267,10 @@ class MobileModelManager extends ModelFileManager
       prefs,
       ActiveIdentityKind.inference,
     );
-    final picks = ActiveIdentityStore.readWhole(
-      prefs,
-      ActiveIdentityKind.inference,
-    );
+    final picks =
+        ActiveIdentityStore.isOneWrite(prefs, ActiveIdentityKind.inference)
+        ? identity
+        : null;
     final modelTypeName = identity?[PreferencesKeys.activeInferenceModelType];
     final fileTypeName = identity?[PreferencesKeys.activeInferenceFileType];
     final filename = identity?[PreferencesKeys.activeInferenceFilename];
@@ -416,15 +416,18 @@ class MobileModelManager extends ModelFileManager
       );
       return null;
     }
-    final location =
-        await pickedFileLocation(filename, picked) ??
-        await restoredFileLocation(record);
+    final pickedLocation = await pickedFileLocation(record, picked);
+    final location = pickedLocation ?? await restoredFileLocation(record);
     if (location == null ||
         !await ServiceRegistry.instance.fileSystemService.fileExists(
           location,
         )) {
       restoreNotice(
-        '[ModelManager] active model restore: $filename is not on disk',
+        pickedLocation == null
+            ? '[ModelManager] active model restore: $filename is not on disk'
+            : '[ModelManager] active model restore: $filename is not on '
+                  'disk at $pickedLocation, the file its active identity '
+                  'picked',
       );
       return null;
     }
@@ -452,8 +455,17 @@ class MobileModelManager extends ModelFileManager
   /// The source an active identity recorded for a file, as it stored it;
   /// null when it stored none (an identity older than the field) or one this
   /// release cannot read.
-  static ModelSource? _pickOf(String? encoded) =>
-      encoded == null ? null : ModelSource.tryDecode(encoded);
+  static ModelSource? _pickOf(String? encoded) {
+    if (encoded == null) return null;
+    final source = ModelSource.tryDecode(encoded);
+    if (source == null) {
+      restoreNotice(
+        '[ModelManager] active model restore: the source the active identity '
+        'stored cannot be read ($encoded); the file\'s record decides',
+      );
+    }
+    return source;
+  }
 
   /// Where the active model's file [name] is: in its installation
   /// [installationId] when its identity names one, and only there (null when
@@ -823,16 +835,25 @@ class MobileModelManager extends ModelFileManager
             ? effectiveTokenizerFilename
             : null,
       );
-      final originalModelSource = ModelSource.tryDecode(
-        prefs.getString(PreferencesKeys.activeEmbeddingSource) ?? '',
-      );
-      final originalTokenizerSource = ModelSource.tryDecode(
-        prefs.getString(PreferencesKeys.activeEmbeddingTokenizerSource) ?? '',
-      );
+      // The record written here is followed at the next start, so an app
+      // pick in it must be the file restored now. These keys were written
+      // one by one and can pair a file name with another model's source; a
+      // FileSource is replaced by the file the name's record found.
+      ModelSource identitySource(String key, ModelSource restored) =>
+          switch (ModelSource.tryDecode(prefs.getString(key) ?? '')) {
+            null || FileSource() => restored,
+            final original => original,
+          };
       identitySpec = EmbeddingModelSpec(
         name: modelFilename,
-        modelSource: originalModelSource ?? runtimeSpec.modelSource,
-        tokenizerSource: originalTokenizerSource ?? runtimeSpec.tokenizerSource,
+        modelSource: identitySource(
+          PreferencesKeys.activeEmbeddingSource,
+          runtimeSpec.modelSource,
+        ),
+        tokenizerSource: identitySource(
+          PreferencesKeys.activeEmbeddingTokenizerSource,
+          runtimeSpec.tokenizerSource!,
+        ),
         modelFilename: modelFilenameExplicit ? modelFilename : null,
         tokenizerFilename: tokenizerFilenameExplicit
             ? effectiveTokenizerFilename
@@ -862,7 +883,9 @@ class MobileModelManager extends ModelFileManager
   Future<void> _restoreActiveSttModel() async {
     final prefs = await SharedPreferences.getInstance();
     final identity = ActiveIdentityStore.read(prefs, ActiveIdentityKind.stt);
-    final picks = ActiveIdentityStore.readWhole(prefs, ActiveIdentityKind.stt);
+    final picks = ActiveIdentityStore.isOneWrite(prefs, ActiveIdentityKind.stt)
+        ? identity
+        : null;
     final modelFilename = identity?[PreferencesKeys.activeSttFilename];
     final tokenizerFilename =
         identity?[PreferencesKeys.activeSttTokenizerFilename];
@@ -950,10 +973,10 @@ class MobileModelManager extends ModelFileManager
       prefs,
       ActiveIdentityKind.decision,
     );
-    final picks = ActiveIdentityStore.readWhole(
-      prefs,
-      ActiveIdentityKind.decision,
-    );
+    final picks =
+        ActiveIdentityStore.isOneWrite(prefs, ActiveIdentityKind.decision)
+        ? identity
+        : null;
     final name = identity?[PreferencesKeys.activeDecisionName];
     final filename = identity?[PreferencesKeys.activeDecisionFilename];
     if (name == null || filename == null) return;

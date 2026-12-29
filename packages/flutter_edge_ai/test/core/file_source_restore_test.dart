@@ -1187,6 +1187,244 @@ void main() {
 
       expect(spec?.loraSource, FileSource(lora.path));
     });
+
+    /// Rewrites the one-key identity of [kind] as the per-field keys a
+    /// release before 2.1.1 wrote.
+    Future<void> asPerFieldKeys(ActiveIdentityKind kind) async {
+      final prefs = await SharedPreferences.getInstance();
+      final fields = ActiveIdentityStore.read(prefs, kind)!;
+      await prefs.remove(kind.key);
+      for (final MapEntry(:key, :value) in fields.entries) {
+        await prefs.setString(key, value);
+      }
+    }
+
+    Future<Map<String, Object?>> storedData() async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.reload();
+      return {for (final key in prefs.getKeys()) key: prefs.get(key)};
+    }
+
+    test('a start changes nothing stored: no record, identity or '
+        'registration', () async {
+      final llm = pickedIn('qwen', 'genai_config.json', _tokenizerBytes);
+      await installLlm(llm);
+      await installWhisper(
+        pickedIn('whisper', 'genai_config.json', _tokenizerBytes),
+        pickedIn('whisper', 'tokenizer.json', _tokenizerBytes),
+      );
+      final before = await storedData();
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+        FileSource(llm.path),
+      );
+      expect(await storedData(), before);
+    });
+
+    test(
+      'after the other role\'s uninstall the name\'s record still names '
+      'that role\'s pick, and the first role is restored from its own',
+      () async {
+        final llm = pickedIn('qwen', 'genai_config.json', _tokenizerBytes);
+        final whisper = pickedIn(
+          'whisper',
+          'genai_config.json',
+          _tokenizerBytes,
+        );
+        await installLlm(llm);
+        await installWhisper(
+          whisper,
+          pickedIn('whisper', 'tokenizer.json', _tokenizerBytes),
+        );
+
+        await FlutterEdgeAi.uninstallStt();
+
+        expect(await recordedPath('genai_config.json'), whisper.path);
+        expect(
+          ((await restart()).activeInferenceModel as InferenceModelSpec?)
+              ?.modelSource,
+          FileSource(llm.path),
+        );
+      },
+    );
+
+    test('a start without a Documents directory (Linux without '
+        'xdg-user-dirs) still restores each role\'s pick', () async {
+      final llm = pickedIn('qwen', 'genai_config.json', _tokenizerBytes);
+      final whisper = pickedIn('whisper', 'genai_config.json', _tokenizerBytes);
+      await installLlm(llm);
+      await installWhisper(
+        whisper,
+        pickedIn('whisper', 'tokenizer.json', _tokenizerBytes),
+      );
+      PathProviderPlatform.instance = _FixedPathProviderPlatform(
+        documentsPath: null,
+        appSupportPath: fakeAppSupport.path,
+      );
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+        FileSource(llm.path),
+      );
+      expect(
+        (restarted.activeSttModel as SttModelSpec?)?.modelSource,
+        FileSource(whisper.path),
+      );
+    });
+
+    test('an identity naming the copy a desktop release before 0.15.1 kept '
+        'in Documents is not followed: the record decides', () async {
+      final legacyCopy = File('${fakeDocuments.path}/gemma.task')
+        ..writeAsBytesSync(_modelBytes);
+      final recorded = pickedIn('new', 'gemma.task', _modelBytes);
+      await installedInPlace('gemma.task', recorded, repo.ModelType.inference);
+      await writeInferenceIdentity('gemma.task', FileSource(legacyCopy.path));
+
+      final spec =
+          (await restart()).activeInferenceModel as InferenceModelSpec?;
+
+      expect(spec?.modelSource, FileSource(recorded.path));
+    });
+
+    test('an identity naming where core writes the name is not followed '
+        'while only the earlier Documents holds a copy', () async {
+      File('${fakeDocuments.path}/gemma.task').writeAsBytesSync(_modelBytes);
+      final writeTarget = await ServiceRegistry.instance.fileSystemService
+          .getWriteTargetPath('gemma.task');
+      final recorded = pickedIn('new', 'gemma.task', _modelBytes);
+      await installedInPlace('gemma.task', recorded, repo.ModelType.inference);
+      await writeInferenceIdentity('gemma.task', FileSource(writeTarget));
+
+      final spec =
+          (await restart()).activeInferenceModel as InferenceModelSpec?;
+
+      expect(spec?.modelSource, FileSource(recorded.path));
+    });
+
+    test('an identity naming core\'s copy through a link to core\'s directory '
+        'is not followed: the record decides', () async {
+      // Android's /data/user/0 and /data/data, iOS's /var and /private/var.
+      final copy = await coreDirFile('gemma.task', _modelBytes);
+      final link = Link('${userDir.path}/core')..createSync(copy.parent.path);
+      final recorded = pickedIn('new', 'gemma.task', _modelBytes);
+      await installedInPlace('gemma.task', recorded, repo.ModelType.inference);
+      await writeInferenceIdentity(
+        'gemma.task',
+        FileSource('${link.path}/gemma.task'),
+      );
+
+      final spec =
+          (await restart()).activeInferenceModel as InferenceModelSpec?;
+
+      expect(spec?.modelSource, FileSource(recorded.path));
+    });
+
+    test('per-field STT identity keys of a release before 2.1.1 are not '
+        'followed: the record decides', () async {
+      final whisper = pickedIn('whisper', 'genai_config.json', _tokenizerBytes);
+      await installWhisper(
+        whisper,
+        pickedIn('whisper', 'tokenizer.json', _tokenizerBytes),
+      );
+      await asPerFieldKeys(ActiveIdentityKind.stt);
+      final recorded = pickedIn('other', 'genai_config.json', _tokenizerBytes);
+      await saveRecord(
+        'genai_config.json',
+        FileSource(recorded.path),
+        type: repo.ModelType.stt,
+      );
+
+      final stt = (await restart()).activeSttModel as SttModelSpec?;
+
+      expect(stt?.modelSource, FileSource(recorded.path));
+    });
+
+    test('per-field decision identity keys of a release before 2.1.1 are not '
+        'followed: the record decides', () async {
+      DecisionModelRegistry.instance.registerAll([CatalogDecisionProvider()]);
+      addTearDown(DecisionModelRegistry.instance.reset);
+      final decision = pickedIn('decision', 'model.litertlm', _modelBytes);
+      await FlutterEdgeAi.installDecisionModel()
+          .fromFile(decision.path)
+          .install();
+      await asPerFieldKeys(ActiveIdentityKind.decision);
+      final recorded = pickedIn('other', 'model.litertlm', _modelBytes);
+      await saveRecord(
+        'model.litertlm',
+        FileSource(recorded.path),
+        type: repo.ModelType.decision,
+      );
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeDecisionModel as DecisionModelSpec?)
+            ?.files
+            .single
+            .source,
+        FileSource(recorded.path),
+      );
+    });
+
+    test('per-field embedder keys that pair the file name with another '
+        'model\'s source restore the recorded file, on this start and the '
+        'next', () async {
+      final model = pickedIn('mine', 'embedder.tflite', _modelBytes);
+      final tokenizer = pickedIn(
+        'mine',
+        'sentencepiece.model',
+        _tokenizerBytes,
+      );
+      final other = pickedIn('other', 'embedder.tflite', _modelBytes);
+      final otherTokenizer = pickedIn(
+        'other',
+        'sentencepiece.model',
+        _tokenizerBytes,
+      );
+      await installedInPlace(
+        'embedder.tflite',
+        model,
+        repo.ModelType.embedding,
+      );
+      await installedInPlace(
+        'sentencepiece.model',
+        tokenizer,
+        repo.ModelType.embedding,
+      );
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        PreferencesKeys.activeEmbeddingFilename,
+        'embedder.tflite',
+      );
+      await prefs.setString(
+        PreferencesKeys.activeEmbeddingTokenizerFilename,
+        'sentencepiece.model',
+      );
+      await prefs.setString(
+        PreferencesKeys.activeEmbeddingSource,
+        FileSource(other.path).encode(),
+      );
+      await prefs.setString(
+        PreferencesKeys.activeEmbeddingTokenizerSource,
+        FileSource(otherTokenizer.path).encode(),
+      );
+
+      for (final start in ['first', 'next']) {
+        final spec =
+            (await restart()).activeEmbeddingModel as EmbeddingModelSpec?;
+        expect(spec?.modelSource, FileSource(model.path), reason: start);
+        expect(
+          spec?.tokenizerSource,
+          FileSource(tokenizer.path),
+          reason: start,
+        );
+      }
+    });
   });
 
   group('storage cleanup', () {
@@ -1354,7 +1592,7 @@ class _FixedPathProviderPlatform extends PathProviderPlatform {
     required this.appSupportPath,
   });
 
-  final String documentsPath;
+  final String? documentsPath;
   final String appSupportPath;
 
   @override

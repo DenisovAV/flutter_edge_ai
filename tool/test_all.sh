@@ -34,6 +34,21 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 WANT_COVERAGE=0
 [[ "${1:-}" == "--coverage" ]] && WANT_COVERAGE=1
 
+# The SDK this run uses is the `flutter` on PATH, which on a dev box can be
+# another version than the one .fvmrc pins: a 2026-12-28 review run picked up
+# 3.47.5 instead of 3.50.0 and read three SDK-dependent web failures as
+# regressions. Say so up front. Only a warning, and never a switch: CI installs
+# `channel: stable` and has no fvm, so it is skipped there; a run that means
+# another SDK (a consumer floor check) stays possible.
+if [[ -z "${CI:-}" && -f .fvmrc ]]; then
+  _pinned="$(sed -n 's/.*"flutter"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' .fvmrc)"
+  _running="$(flutter --version 2>/dev/null | sed -n 's/^Flutter \([^ ]*\).*/\1/p' | head -n 1)"
+  if [[ -n "$_pinned" && "$_running" != "$_pinned" ]]; then
+    echo "==> WARNING: flutter on PATH is ${_running:-unknown} ($(command -v flutter)), .fvmrc pins $_pinned."
+    echo "==>          Results may differ from CI's; for the pinned SDK run: fvm exec tool/test_all.sh"
+  fi
+fi
+
 # SqliteVectorStore resolves its vec0 loadable through Native Assets — on macOS
 # that is `vec0.framework/vec0`, which exists only inside a built app, never
 # under `flutter test` on the host. The store already honours $VEC0_DYLIB as an

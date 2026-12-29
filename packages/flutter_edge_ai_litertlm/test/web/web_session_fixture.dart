@@ -4,7 +4,9 @@
 // session takes, short of the runtime.
 library;
 
+import 'dart:async';
 import 'dart:js_interop';
+import 'dart:js_interop_unsafe';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_litertlm/src/adapter/web_inference_model.dart';
@@ -12,6 +14,33 @@ import 'package:litertlm_dart/internal_web.dart'
     show JsLiteRtLmConversation, WebConversationHandle, conversationForTest;
 import 'package:litertlm_dart/litertlm_dart.dart' as lm;
 import 'package:mutex/mutex.dart';
+
+/// A promise rejected as `@litert-lm/core` rejects one: with a JS `Error`
+/// whose message is [message], once [after] (if given) has completed.
+///
+/// Not `Future.error(...).toJS`: that rejects with a JS `Error` wrapping a
+/// Dart error, which the runtime never does, and Dart 3.13 (Flutter 3.47)
+/// leaves the Dart error's text out of the wrapper's message (Dart 3.14
+/// appends it), so a stub built that way loses the runtime's text on one SDK
+/// and not on the other.
+JSPromise<T> rejectedByRuntime<T extends JSAny?>(
+  String message, {
+  Future<void>? after,
+}) => JSPromise<T>(
+  (JSFunction resolve, JSFunction reject) {
+    void rejectNow() => reject.callAsFunction(
+      null,
+      (globalContext['Error'] as JSFunction).callAsConstructor<JSObject>(
+        message.toJS,
+      ),
+    );
+    if (after == null) {
+      rejectNow();
+    } else {
+      unawaited(after.then((_) => rejectNow()));
+    }
+  }.toJS,
+);
 
 /// A conversation over the stub [conversation], as a session holds it.
 lm.Conversation webConversationOver(

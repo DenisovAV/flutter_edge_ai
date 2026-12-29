@@ -31,6 +31,7 @@ import 'package:flutter_edge_ai/src/model_management/decision_slot.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
     show refuseForeignRecords;
 import 'package:flutter_edge_ai/src/model_management/installation_files.dart';
+import 'package:flutter_edge_ai/src/model_management/load_file_paths.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
     show PinnedInstallation, noteLoadedBy, pinForLoad, selectProvider;
@@ -157,7 +158,7 @@ decisionModelBuildOf(
       'this model.',
     );
   }
-  final paths = await manager.getModelFilePaths(spec);
+  final paths = await modelFilePathsForLoad(manager, spec);
   final modelPath = paths?[PreferencesKeys.decisionModelFile];
   if (modelPath == null) {
     // A file a newer version of the app installed: say so, not that it is

@@ -270,7 +270,7 @@ class FlutterEdgeAiWeb extends FlutterEdgeAiPlugin {
         }
 
         // Get the actual model file paths through unified system
-        final modelFilePaths = await manager.getModelFilePaths(activeModel);
+        final modelFilePaths = await manager.loadModelFilePaths(activeModel);
         if (modelFilePaths == null || modelFilePaths.isEmpty) {
           // A file a newer version of the app installed: say so, not that it
           // is missing.

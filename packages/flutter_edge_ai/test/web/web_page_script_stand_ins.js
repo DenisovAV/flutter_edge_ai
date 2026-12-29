@@ -31,14 +31,29 @@ window.flutterGemmaOPFS = {
     const dir = await navigator.storage.getDirectory();
     try { return (await (await dir.getFileHandle(filename)).getFile()).size; } catch (_) { return null; }
   },
+  // As the real one orders it: the file is created before the body arrives,
+  // a failed body is aborted and leaves the file there (removed on an abort
+  // only).
   async downloadToOPFS(url, filename, authToken, onProgress, abortSignal) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-    const body = await response.arrayBuffer();
     const dir = await navigator.storage.getDirectory();
     const w = await (await dir.getFileHandle(filename, {create: true})).createWritable();
-    await w.write(body);
-    await w.close();
+    try {
+      const reader = response.body.getReader();
+      while (true) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        await w.write(value);
+      }
+      await w.close();
+    } catch (error) {
+      try { await w.abort(); } catch (_) { /* ignore */ }
+      if (error.name === 'AbortError') {
+        try { await dir.removeEntry(filename); } catch (_) { /* ignore */ }
+      }
+      throw error;
+    }
     onProgress(100);
     return true;
   },

@@ -835,6 +835,122 @@ Future<void> saveWebRecord(ModelRepository repository, ModelInfo record) =>
       () => repository.saveModel(record),
     );
 
+/// Whether an OPFS file of [size] bytes (null: none) is the whole file of
+/// a record of [recordedSize]: not empty (`opfs_helper.js` creates the file
+/// before its body arrives, and Chrome writes the body to it only when the
+/// download ends), and of the recorded size when the record has one (a
+/// record that predates it keeps -1).
+bool opfsFileIsWhole(int? size, int recordedSize) =>
+    size != null && size > 0 && (recordedSize <= 0 || size == recordedSize);
+
+/// The size the record of a file stored at [location] keeps: the OPFS
+/// file's, read now, for an OPFS location; -1 (not known) for any other.
+Future<int> webRecordSizeOf(String location) async {
+  if (WebLocation.tryParse(location) case WebOpfsLocation(:final name)) {
+    return await opfsFileSizeOf(name) ?? -1;
+  }
+  return -1;
+}
+
+/// The size of the OPFS file [name], null when there is none (or no OPFS).
+Future<int?> opfsFileSizeOf(String name) async =>
+    _webDownloadFor('the OPFS file $name').opfsService
+        ?.getCachedModelSize(name);
+
+/// Deletes the OPFS file at [location], when it is one, that a download
+/// which did not finish may have left; the caller holds its store lock
+/// ([holdStoreLocation]). A failure is printed: a later load finds the
+/// file not whole ([opfsFileIsWhole]) and downloads it again.
+Future<void> dropUnfinishedWebBytes(String location) async {
+  if (WebLocation.tryParse(location) case WebOpfsLocation(:final name)) {
+    try {
+      await _deleteOpfsFile(name, recorded: true);
+    } catch (e) {
+      warnInRelease('the unfinished OPFS file $name was not deleted: $e');
+    }
+  }
+}
+
+/// Whether the record [before] still stands, as the record of
+/// [before.id]'s bytes at [location], after they were downloaded again
+/// under its store lock: read again in one lane step, the preferences
+/// reloaded so another tab's uninstall or install is seen
+/// ([_reloadedPreferences]). The same source URL and location keep the new
+/// copy, and the record is written again with its size
+/// ([webRecordSizeOf]); anything else (no record, another source or
+/// location) does not.
+Future<bool> keepRestoredWebBytes(ModelInfo before, String location) =>
+    ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
+      final registry = ServiceRegistry.instance;
+      if (registry.webStorageMode != WebStorageMode.none) {
+        await _reloadedPreferences();
+      }
+      final now = await registry.modelRepository.loadModel(before.id);
+      final url = switch (before.source) {
+        NetworkSource(:final url) => url,
+        _ => null,
+      };
+      if (now == null ||
+          now.webLocation != location ||
+          now.source is! NetworkSource ||
+          (now.source as NetworkSource).url != url) {
+        return false;
+      }
+      final size = await webRecordSizeOf(location);
+      if (size != now.sizeBytes) {
+        await registry.modelRepository.saveModel(
+          ModelInfo(
+            id: now.id,
+            source: now.source,
+            installedAt: now.installedAt,
+            sizeBytes: size,
+            type: now.type,
+            hasLoraWeights: now.hasLoraWeights,
+            webLocation: now.webLocation,
+          ),
+        );
+      }
+      return true;
+    });
+
+/// Deletes the bytes at [location] that a download stored again for a
+/// record that was then uninstalled or replaced ([keepRestoredWebBytes]),
+/// unless a record names them now: a cache entry another record uses
+/// ([_cacheKeyInUse]), an OPFS file a record keeps. The caller holds the
+/// location's store lock, so an install storing there waits for this.
+Future<void> freeUnownedWebBytes(String location) async {
+  final registry = ServiceRegistry.instance;
+  if (registry.webStorageMode == WebStorageMode.none) return;
+  switch (WebLocation.tryParse(location)) {
+    case WebCacheLocation(:final key)
+        when !await _cacheKeyInUse(key, except: const {}, readFiles: const []):
+      await _webDownloadFor('the clean-up of $key').cacheService
+          .deleteEntry(key);
+    case WebOpfsLocation(:final name) when !await _opfsNameInUse(location):
+      await _deleteOpfsFile(name, recorded: true);
+    case _:
+      break;
+  }
+}
+
+/// Whether a stored record keeps its bytes at the OPFS [location], the
+/// preferences reloaded; a record that does not read counts as keeping it.
+Future<bool> _opfsNameInUse(String location) async {
+  final prefs = await _reloadedPreferences();
+  for (final key in prefs.getKeys()) {
+    if (!key.startsWith(_recordPrefix) || key == _recordIndex) continue;
+    try {
+      final record = ModelInfo.fromJson(
+        jsonDecode(prefs.get(key)! as String) as Map<String, dynamic>,
+      );
+      if (record.webLocation == location) return true;
+    } catch (_) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /// Whether the root of the page's OPFS has the file [name]: false only
 /// when it answers NotFoundError (or the page has no OPFS); any other
 /// failure throws, so a lookup that cannot tell changes nothing.

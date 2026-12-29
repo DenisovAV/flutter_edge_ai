@@ -16,6 +16,7 @@ import 'package:flutter_edge_ai/src/model_file_manager_interface.dart'
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
     show refuseForeignRecords;
+import 'package:flutter_edge_ai/src/model_management/load_file_paths.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart'
     show EmbeddingModelSpec;
 import 'package:flutter_edge_ai/src/utils/file_names.dart'
@@ -87,7 +88,7 @@ Future<EmbeddingModel> loadActiveEmbedder({
 
   // §4.2 step 1: paths. A self-contained spec has no tokenizer, and its
   // tokenizerPath is null — never the model path.
-  final paths = await manager.getModelFilePaths(active);
+  final paths = await modelFilePathsForLoad(manager, active);
   // What the cache records the embedder was built from: each installed name
   // and the path it opened. uninstallModel matches a file by its name (a
   // reinstall of the same name from elsewhere changes the path, not the

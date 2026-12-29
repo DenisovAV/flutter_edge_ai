@@ -133,7 +133,9 @@ class WebNetworkSourceHandler implements SourceHandler {
         id: filename,
         source: source,
         installedAt: DateTime.now(),
-        sizeBytes: -1, // Web doesn't track size (blob URL)
+        // An OPFS file's size, which a later load checks it against
+        // (opfsFileIsWhole); not known (-1) for a Cache API entry.
+        sizeBytes: await webRecordSizeOf(location),
         type: modelType,
         hasLoraWeights: false,
         webLocation: location,
@@ -172,8 +174,6 @@ class WebNetworkSourceHandler implements SourceHandler {
     // Web doesn't support resume (downloads are fast with caching)
     return false;
   }
-
-  /// Checks if URL is a HuggingFace URL that may require authentication
 }
 
 /// The token a web download of [source] sends: the source's own, else

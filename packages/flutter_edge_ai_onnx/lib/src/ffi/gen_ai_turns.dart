@@ -201,6 +201,16 @@ final class SessionTurns {
   List<Map<String, Object>> history(int? session) =>
       List.unmodifiable(_history[session] ?? const []);
 
+  /// Whether a turn of [session] starts its history ([begin]): a first turn,
+  /// or the first turn of the session to reach the worker at all — an earlier
+  /// first turn the worker never ran (stopped while it waited) leaves no
+  /// history behind, and the turn after it, sent as a continuation, would
+  /// otherwise run without the system message. Every turn that reaches the
+  /// worker leaves a history ([begin], [started]) until the session is
+  /// forgotten ([forget]), so a later turn never starts it again.
+  bool startsSession(int? session, {required bool isFirstTurn}) =>
+      isFirstTurn || !_history.containsKey(session);
+
   /// A first turn: the history starts again from [system] and [seed].
   void begin(int? session, {String? system, List<Map<String, Object>>? seed}) {
     _exchange.remove(session);
@@ -240,6 +250,11 @@ final class SessionTurns {
   /// (`OgaGenerator_SetInputs`).
   bool hasMedia(int? session) =>
       (_history[session] ?? const []).any(_holdsMedia);
+
+  /// The images [session]'s history holds: what a generator created for it,
+  /// for a media turn or a rebuild, is given besides the turn's own.
+  int imagesHeld(int? session) =>
+      onnxMediaOf(_history[session] ?? const [], onnxImagesKey).length;
 
   static bool _holdsMedia(Map<String, Object> message) =>
       message.containsKey(onnxImagesKey) || message.containsKey(onnxAudiosKey);
@@ -323,6 +338,9 @@ final class SessionTurns {
   /// them. So is the generator of a turn that brought [media]: it was
   /// created for that turn, and the media its first inputs gave the model's
   /// state are not taken back by a rewind; the next turn creates another.
+  /// A text turn on a generator rebuilt from a history with media is not
+  /// [media], but that generator starts at 0 with the history, so
+  /// `emptyWithHistory` drops it.
   bool _rewind(
     GeneratorOps? generator,
     int? start,

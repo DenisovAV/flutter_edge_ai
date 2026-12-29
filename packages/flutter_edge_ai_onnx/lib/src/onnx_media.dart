@@ -102,11 +102,38 @@ String? onnxAudioMissing(Object? config) {
   return null;
 }
 
+/// Why a session's context holds one image at a time.
+enum OnnxOneImage {
+  /// Its vision encoder's pixel input has a fixed batch of 1.
+  fixedBatch,
+
+  /// A Gemma 4 vision encoder on the GPU: with ORT-GenAI 0.20.0 a second
+  /// image fails in the encoder (`Reshape_node_1734`), measured with native
+  /// ORT-GenAI's WebGPU provider on macOS (2026-12-28). Any GPU provider is
+  /// refused alike: the shipped builds have no other.
+  gemma4Gpu,
+}
+
+/// The images a turn of a model that holds [oneImage] takes: one when its
+/// context holds one at a time, else [maxImages].
+int onnxMaxImages(int maxImages, OnnxOneImage? oneImage) =>
+    oneImage != null ? 1 : maxImages;
+
+/// [OnnxOneImage.gemma4Gpu] when [config]'s model is a Gemma 4 one whose
+/// vision encoder runs on the GPU ([visionBackend]), else null.
+OnnxOneImage? onnxGpuOneImage(
+  Object? config,
+  PreferredBackend? visionBackend,
+) => onnxModelType(config) == 'gemma4' && visionBackend == PreferredBackend.gpu
+    ? OnnxOneImage.gemma4Gpu
+    : null;
+
 /// What an ONNX GenAI model or session takes besides text: images
 /// ([image]) and audio ([audio]); why the model has neither encoder when it
 /// has none ([imageMissing], [audioMissing]); at most [maxImages] images a
-/// turn, and one per conversation for a vision encoder with a fixed batch
-/// of 1 ([oneImage]); the media markers its text may not hold ([markers]);
+/// turn, and why a session's context holds one image at a time when it does
+/// ([oneImage]);
+/// the media markers its text may not hold ([markers]);
 /// and where its encoders run ([visionBackend], [audioBackend]; null without
 /// that medium).
 typedef OnnxMedia = ({
@@ -115,7 +142,7 @@ typedef OnnxMedia = ({
   String? imageMissing,
   String? audioMissing,
   int maxImages,
-  bool oneImage,
+  OnnxOneImage? oneImage,
   List<String> markers,
   PreferredBackend? visionBackend,
   PreferredBackend? audioBackend,
@@ -128,7 +155,7 @@ const OnnxMedia onnxTextOnly = (
   imageMissing: null,
   audioMissing: null,
   maxImages: 1,
-  oneImage: false,
+  oneImage: null,
   markers: [],
   visionBackend: null,
   audioBackend: null,
@@ -143,7 +170,7 @@ OnnxMedia onnxModelMedia(
   required bool supportImage,
   required bool supportAudio,
   required int maxImages,
-  required bool oneImage,
+  required OnnxOneImage? oneImage,
 }) {
   final imageMissing = onnxImageMissing(config);
   final audioMissing = onnxAudioMissing(config);
@@ -152,7 +179,7 @@ OnnxMedia onnxModelMedia(
     audio: supportAudio && audioMissing == null,
     imageMissing: imageMissing,
     audioMissing: audioMissing,
-    maxImages: oneImage ? 1 : maxImages,
+    maxImages: onnxMaxImages(maxImages, oneImage),
     oneImage: oneImage,
     markers: _mediaMarkers[onnxModelType(config)] ?? const [],
     visionBackend: null,
@@ -201,9 +228,13 @@ String? onnxMarkerIn(String text, OnnxMedia media) {
 /// clip in a format ORT-GenAI does not decode, a turn of more than
 /// `maxImages` images ([imagesInTurn] staged in it before this message), or
 /// a [content] holding one of the processor's markers in a session that
-/// takes media, an [ArgumentError] on `message`; a second image of a
-/// conversation on a model whose vision encoder takes one ([imagesHeld]
-/// held before this message), an [UnsupportedError]. Checked before
+/// takes media, an [ArgumentError] on `message`; a second image while the
+/// context holds one, on a model whose context holds one at a time
+/// ([OnnxOneImage]: a vision encoder with a fixed batch of 1, or a Gemma 4
+/// one on the GPU; [imagesHeld] in the context before this message), an
+/// [UnsupportedError]. A message that never reaches the prompt
+/// ([reachesPrompt] false: `systemInfo`, `thinking`) sends no image, so
+/// neither limit counts it. Checked before
 /// anything is staged: dropping the bytes instead would let the model
 /// answer about media it never received.
 Error? onnxMessageRefusal(
@@ -212,6 +243,7 @@ Error? onnxMessageRefusal(
   int imagesInTurn = 0,
   int imagesHeld = 0,
   String? content,
+  bool reachesPrompt = true,
 }) {
   if (message.videoFrames.isNotEmpty) {
     return UnsupportedError(
@@ -253,13 +285,31 @@ Error? onnxMessageRefusal(
       );
     }
   }
-  if (media.oneImage && imagesHeld + images.length > 1) {
-    return UnsupportedError(
-      "This ONNX GenAI model's vision encoder takes one image per prompt "
-      '(its pixel input has a fixed batch of 1), and every turn with media '
-      'replays the whole conversation, so a conversation holds one image. '
-      'Start a new chat or session for another image.',
-    );
+  // A message that never reaches the prompt (`systemInfo`, `thinking`)
+  // sends no image: nothing to count.
+  if (!reachesPrompt) return null;
+  final inContext = imagesHeld + images.length;
+  if (media.oneImage case final why? when inContext > 1) {
+    const another =
+        'Start a new chat or session, or call clearHistory(), for another '
+        'image';
+    return UnsupportedError(switch (why) {
+      OnnxOneImage.fixedBatch =>
+        "This ONNX GenAI model's vision encoder takes one image per prompt "
+            '(its pixel input has a fixed batch of 1), and every turn with '
+            'media replays the whole conversation, so the context holds one '
+            'image at a time; with this message it would hold $inContext. '
+            '$another.',
+      OnnxOneImage.gemma4Gpu =>
+        "This Gemma 4 ONNX GenAI model's vision encoder runs on the GPU, "
+            'where with ORT-GenAI 0.20.0 a second image in a prompt fails in '
+            'the encoder (Reshape_node_1734), and every turn with media '
+            'replays the whole conversation, so the context holds one image '
+            'at a time; with this message it would hold $inContext. '
+            '$another, or load a CPU export of the model on the CPU '
+            '(preferredBackend: PreferredBackend.cpu), where the vision '
+            'encoder runs on the CPU.',
+    });
   }
   if (imagesInTurn + images.length > media.maxImages) {
     return ArgumentError(
@@ -310,7 +360,8 @@ UnsupportedError _mediaRefusal(
 /// one.
 Map<String, Object> onnxMediaEntries(Message message) => {
   if (onnxImagesOf(message) case final images when images.isNotEmpty)
-    onnxImagesKey: images,
+    // A copy: the caller's list, counted when it was staged, may change.
+    onnxImagesKey: List.of(images),
   if (message.audioBytes case final clip?) onnxAudiosKey: [clip],
 };
 

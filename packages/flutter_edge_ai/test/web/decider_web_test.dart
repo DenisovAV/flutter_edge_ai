@@ -131,14 +131,21 @@ void main() {
         print('WEBFP c=$c linear=$linear $actual');
         expectFingerprint(actual, expected);
         // The loop kept turning: a fit that does not yield shows a gap as
-        // long as the whole fit. The bound is relative because this test's
-        // compilers are debug ones: under DDC the 150-option linear fit takes
-        // ~15 minutes and its longest gap was 120–280 ms over three runs
-        // (more pause points did not shorten it — most likely garbage
-        // collection of DDC's boxed doubles). Release builds measured
-        // 20–24 ms (Decisions page); dart2wasm -O0 here, ~22 ms.
-        final bound = time ~/ 20 > const Duration(milliseconds: 500)
-            ? time ~/ 20
+        // long as the whole fit (the control above: c=50 without yielding,
+        // fit 1585 ms, gap 1585 ms), so a bound of half the fit, never under
+        // 500 ms, still refuses one that runs longer than 500 ms (a shorter
+        // one is not checked). The bound is relative to the fit, not a fixed
+        // number, because this test's compilers are debug ones and the
+        // longest gap grows with the machine's load: idle, the 150-option
+        // linear fit under DDC takes ~15 minutes with gaps of 120–280 ms
+        // (more pause points did not shorten them — most likely garbage
+        // collection of DDC's boxed doubles), and under tool/test_all.sh,
+        // with other browsers running, a 3656 ms fit (c=10 linear) had a
+        // 704.5 ms gap. The 500 ms floor keeps short fits from failing on
+        // one collection. Release builds measured 20–24 ms (Decisions page);
+        // dart2wasm -O0 here, ~22 ms.
+        final bound = time ~/ 2 > const Duration(milliseconds: 500)
+            ? time ~/ 2
             : const Duration(milliseconds: 500);
         expect(gap, lessThan(bound));
       }, tags: tag);

@@ -10,8 +10,12 @@ import 'package:ffi/ffi.dart';
 import 'package:meta/meta.dart' show immutable, internal, visibleForTesting;
 import 'package:mutex/mutex.dart';
 
+import '../bundle/litertlm_bundle_info.dart' show LiteRtLmBundleException;
 import '../bundle/litertlm_bundle_reader.dart'
-    show liteRtLmPrefillFits, readLiteRtLmPrefillSignatureLengths;
+    show
+        liteRtLmPrefillFits,
+        readLiteRtLmHasLinearAttentionState,
+        readLiteRtLmPrefillSignatureLengths;
 import 'litert_default_scope.dart';
 import 'channel_content_filter.dart';
 import 'litert_lm_bindings.dart';
@@ -471,6 +475,7 @@ class LiteRtLmConversationHandle
   LiteRtLmConversationHandle._(
     this._client,
     this._conversation,
+    this._multimodalOrder,
     this._constraint, [
     this._releaseOnClose = true,
   ]);
@@ -485,6 +490,7 @@ class LiteRtLmConversationHandle
   }) : this._(
          client,
          conversation,
+         MediaOrder.imagesAudioText,
          jsonSchema == null ? null : Constraint.jsonSchema(jsonSchema),
          false,
        );
@@ -492,6 +498,8 @@ class LiteRtLmConversationHandle
   final LiteRtLmFfiClient _client;
   Pointer<LiteRtLmConversation>? _conversation;
 
+  /// Where [chat] puts a message's media around its text.
+  final MediaOrder _multimodalOrder;
   final Constraint? _constraint;
   final bool _releaseOnClose;
 
@@ -546,6 +554,27 @@ class LiteRtLmConversationHandle
         }
       },
     );
+  }
+
+  @Deprecated('Use chatRawMessage. Removed in 0.22.0.')
+  @override
+  Stream<String> chat(
+    String text, {
+    List<Uint8List>? imageBytes,
+    Uint8List? audioBytes,
+    bool enableThinking = false,
+  }) {
+    _assertOpen();
+    return _send(
+      LiteRtLmFfiClient.buildMessageJson(
+        text,
+        imagesBytes: imageBytes,
+        audioBytes: audioBytes,
+        order: _multimodalOrder,
+      ),
+      sendExtraContext(enableThinking, null),
+      thinking: enableThinking,
+    ).map(LiteRtLmFfiClient.extractTextFromResponse);
   }
 
   @override
@@ -2014,7 +2043,21 @@ class LiteRtLmFfiClient {
   void loadedModelForTest({required String backend, String? modelPath}) {
     _backend = backend;
     _modelPath = modelPath;
+    _linearAttentionState = null;
   }
+
+  /// The loaded bundle's linear attention state, read on first use by
+  /// [createConversation].
+  Future<bool?>? _linearAttentionState;
+
+  /// Reads whether the model at a path keeps linear attention state; a test
+  /// seam of the deprecated [createConversation], removed with it in 0.22.0.
+  @visibleForTesting
+  Future<bool> Function(String path) linearAttentionStateReader =
+      readLiteRtLmHasLinearAttentionState;
+
+  /// The conversation [createConversation] opened, closed by the next one.
+  LiteRtLmConversationHandle? _legacyHandle;
 
   /// The thinking token budget each send with thinking on carries
   /// (`LiteRtLmEngine.thinkingTokenBudget`), set by [initialize]; null sends
@@ -3109,6 +3152,7 @@ class LiteRtLmFfiClient {
     // The window turns are accounted against until the executor reports its
     // own: the one sent, else the one the engine expects LiteRT-LM to choose.
     _maxTokens = maxTokens ?? contextWindow;
+    _linearAttentionState = null;
 
     // Auto-dump the SDK's stderr log after successful engine_create so
     // users can see what happens inside the native call (model load time,
@@ -3209,6 +3253,7 @@ class LiteRtLmFfiClient {
       probe = await createConversationHandle(
         sampling: sampling,
         samplingExplicit: false,
+        multimodalOrder: MediaOrder.imagesAudioText,
         filterChannelContent: false,
         extras: ConversationExtras(
           loraPath: loraPath,
@@ -3260,6 +3305,57 @@ class LiteRtLmFfiClient {
         }),
       );
 
+  /// Whether the loaded model keeps linear attention state, read from its file
+  /// on first use; null when there is no model or the file could not be read.
+  Future<bool?> _loadedLinearAttentionState() {
+    final path = _modelPath;
+    if (path == null) return Future.value();
+    return _linearAttentionState ??= () async {
+      try {
+        return await linearAttentionStateReader(path);
+      } on LiteRtLmBundleException catch (e) {
+        runtimeLog('[LiteRtLmFfi] linear attention state of $path unread: $e');
+      } on FileSystemException catch (e) {
+        runtimeLog('[LiteRtLmFfi] linear attention state of $path unread: $e');
+      }
+      return null;
+    }();
+  }
+
+  /// Opens a conversation, closing the one the previous call opened.
+  ///
+  /// Kept for compatibility within 0.21.x; nothing in this package calls it.
+  /// Use [createConversationHandle] and own the handle.
+  @Deprecated('Use createConversationHandle. Removed in 0.22.0.')
+  Future<void> createConversation({
+    String? systemMessage,
+    String? toolsJson,
+    required Sampler sampling,
+  }) async {
+    _legacyHandle?.close();
+    _legacyHandle = null;
+    final handle = await createConversationHandle(
+      systemMessage: systemMessage,
+      toolsJson: toolsJson,
+      sampling: sampling,
+      samplingExplicit: true,
+      multimodalOrder: MediaOrder.imagesAudioText,
+      // This path has no model layer, so the client reads the loaded bundle
+      // itself.
+      filterChannelContent: liteRtLmFiltersChannelContent(
+        npu: _backend == 'npu',
+        linearAttentionState: await _loadedLinearAttentionState(),
+        hasTools: toolsJson != null,
+      ),
+    );
+    // A shutdown that landed while this call was suspended already closed the
+    // handle (it is registered in the client's handles inside the guard).
+    if (handle.isClosed) {
+      throw StateError('Client shut down while creating a conversation');
+    }
+    _legacyHandle = handle;
+  }
+
   /// Create a new conversation handle with optional system message and
   /// tools. Each call gives an independent native conversation; the caller
   /// owns the handle and must call [LiteRtLmConversationHandle.close].
@@ -3271,6 +3367,9 @@ class LiteRtLmFfiClient {
   /// [sampling] is already resolved by the model layer, which knows the
   /// model's family; [samplingExplicit] says whether the caller set any of it.
   ///
+  /// [multimodalOrder] is where the deprecated [ConversationHandle.chat] puts
+  /// the media of the handle's messages around the text.
+  ///
   /// [filterChannelContent] is false unless the model is known to rewind
   /// ([liteRtLmFiltersChannelContent]), which the model layer knows.
   Future<LiteRtLmConversationHandle> createConversationHandle({
@@ -3280,6 +3379,7 @@ class LiteRtLmFfiClient {
     required Sampler sampling,
     required bool samplingExplicit,
     int? maxOutputTokens,
+    required MediaOrder multimodalOrder,
     Constraint? constraint,
     required bool filterChannelContent,
     ConversationExtras extras = ConversationExtras.none,
@@ -3310,7 +3410,12 @@ class LiteRtLmFfiClient {
         ),
       );
       runtimeLog('[LiteRtLmFfi] Conversation created');
-      final handle = LiteRtLmConversationHandle._(this, conv, constraint);
+      final handle = LiteRtLmConversationHandle._(
+        this,
+        conv,
+        multimodalOrder,
+        constraint,
+      );
       _handles.add(handle);
       return handle;
     });
@@ -3756,22 +3861,39 @@ class LiteRtLmFfiClient {
   ///
   /// Format: `{"role": "user", "content": [{"type": "text", "text": "..."}]}`
   /// Supports multiple images via `imagesBytes` list, kept in their order.
-  /// The images come first, then the audio, then the text part, which is
-  /// always sent, empty or not.
+  /// [order] puts the images and the audio before or after the text; on the
+  /// same side the images come first. The text part is always sent, empty or
+  /// not. Kept for the deprecated [ConversationHandle.chat]; removed with it in
+  /// 0.22.0.
   static String buildMessageJson(
     String text, {
     List<Uint8List>? imagesBytes,
     Uint8List? audioBytes,
-  }) => jsonEncode({
-    'role': 'user',
-    'content': [
-      for (final imageBytes in imagesBytes ?? const <Uint8List>[])
-        {'type': 'image', 'blob': base64Encode(imageBytes)},
-      if (audioBytes != null)
-        {'type': 'audio', 'blob': base64Encode(audioBytes)},
-      {'type': 'text', 'text': text},
-    ],
-  });
+    MediaOrder order = MediaOrder.imagesAudioText,
+  }) {
+    final before = <Map<String, dynamic>>[];
+    final after = <Map<String, dynamic>>[];
+    List<Map<String, dynamic>> side(MediaSide position) =>
+        position == MediaSide.beforeText ? before : after;
+    for (final imageBytes in imagesBytes ?? const <Uint8List>[]) {
+      side(
+        order.images,
+      ).add({'type': 'image', 'blob': base64Encode(imageBytes)});
+    }
+    if (audioBytes != null) {
+      side(
+        order.audio,
+      ).add({'type': 'audio', 'blob': base64Encode(audioBytes)});
+    }
+    return jsonEncode({
+      'role': 'user',
+      'content': [
+        ...before,
+        {'type': 'text', 'text': text},
+        ...after,
+      ],
+    });
+  }
 
   /// Serialize a message history into the `messages_json` array the
   /// conversation config accepts as a preface. Each entry is a whole
@@ -5340,6 +5462,7 @@ class LiteRtLmFfiClient {
       h.close();
     }
     _handles.clear();
+    _legacyHandle = null;
 
     // Tear down the shared virtual-session conversation too. A turn still
     // running on it is cancelled and the delete waits for its end, as for the
@@ -5419,6 +5542,7 @@ class LiteRtLmFfiClient {
     _modelPath = null;
     _maxTokens = null;
     _prefillLengths = null;
+    _linearAttentionState = null;
     _npuWindowRead = false;
     _freshConversationChunk = null;
     _freshConversationChunkAssumed = false;
@@ -5613,6 +5737,7 @@ class LiteRtLmFfiClient {
       final handle = LiteRtLmConversationHandle._(
         this,
         cloned,
+        source._multimodalOrder,
         source._constraint,
       );
       _handles.add(handle);

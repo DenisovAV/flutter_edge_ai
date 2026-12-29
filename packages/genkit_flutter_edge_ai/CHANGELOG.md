@@ -1,4 +1,4 @@
-## Unreleased
+## 0.14.3
 - Invalid UTF-8 in schema references falls back to prompt instructions (#1081).
 - Tool schemas preserve literal `$ref` and `$defs` property names (#1082).
 

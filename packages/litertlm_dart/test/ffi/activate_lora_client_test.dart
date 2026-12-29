@@ -11,7 +11,7 @@ import 'dart:ffi';
 
 import 'package:litertlm_dart/bindings.dart'
     show LiteRtLmBindings, LiteRtLmConversation, LiteRtLmConversationConfig;
-import 'package:litertlm_dart/internal.dart' show Sampler;
+import 'package:litertlm_dart/internal.dart' show MediaOrder, Sampler;
 import 'package:litertlm_dart/internal_io.dart'
     show Constraint, ConversationExtras;
 import 'package:litertlm_dart/litertlm_dart.dart' show LiteRtLmNativeException;
@@ -298,6 +298,7 @@ final class _RecordingClient extends LiteRtLmFfiClient {
 
   @override
   Future<LiteRtLmConversationHandle> createConversationHandle({
+    required MediaOrder multimodalOrder,
     String? systemMessage,
     String? toolsJson,
     String? messagesJson,
@@ -316,6 +317,7 @@ final class _RecordingClient extends LiteRtLmFfiClient {
       messagesJson,
     ));
     return super.createConversationHandle(
+      multimodalOrder: multimodalOrder,
       systemMessage: systemMessage,
       toolsJson: toolsJson,
       messagesJson: messagesJson,
@@ -335,6 +337,7 @@ final class _CountingClient extends LiteRtLmFfiClient {
 
   @override
   Future<LiteRtLmConversationHandle> createConversationHandle({
+    required MediaOrder multimodalOrder,
     String? systemMessage,
     String? toolsJson,
     String? messagesJson,
@@ -354,6 +357,7 @@ final class _CountingClient extends LiteRtLmFfiClient {
 final class _ThrowingCloseClient extends LiteRtLmFfiClient {
   @override
   Future<LiteRtLmConversationHandle> createConversationHandle({
+    required MediaOrder multimodalOrder,
     String? systemMessage,
     String? toolsJson,
     String? messagesJson,

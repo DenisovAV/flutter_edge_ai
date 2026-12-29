@@ -1,6 +1,6 @@
-## Unreleased
+## 2.3.4
 
-- Require dart_sentencepiece_tokenizer 1.4.4: space runs and Gecko ids match SentencePiece.
+- Require dart_sentencepiece_tokenizer 1.4.4: space runs and Gecko ids match SentencePiece; re-index Gecko stores.
 - BPE `.model` files with user-defined pieces are no longer refused for their normalizer.
 
 ## 2.3.3

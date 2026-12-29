@@ -1,6 +1,6 @@
 name: flutter_edge_ai_litertlm
 description: "LiteRT-LM (.litertlm) engine for flutter_edge_ai: dart:ffi on 5 native platforms plus web, CPU/GPU/NPU, and the LiteRT embedding backend."
-version: 1.25.2
+version: 1.26.0
 homepage: https://flutteredge.ai
 repository: https://github.com/DenisovAV/flutter_edge_ai/tree/main/packages/flutter_edge_ai_litertlm
 topics: [gemma, llm, litert, on-device, ffi]
@@ -51,13 +51,16 @@ dependencies:
   # 2.9.0 owns the close of every role: this version implements
   # `closeModel`/`closeSession` and re-exports core's `BackendInitException`.
   # 2.9.2 adds `Message.narration`, which a replayed history sends as the
-  # model turn's text.
-  # Built and tested on core 2.9.4.
-  flutter_edge_ai: '>=2.9.4 <2.10.0'
+  # model turn's text. 2.9.7 reads a turn's tool calls from the session's
+  # raw response whenever the runtime renders the tools, which this
+  # version's native tool calls (Qwen3.5, Qwen2.5, LFM2/LFM2.5) rely on.
+  # Built and tested on core 2.9.7.
+  flutter_edge_ai: '>=2.9.7 <2.10.0'
   # The LiteRT-LM runtime and its build hook (libLiteRtLm and the NPU
-  # stacks). Any 0.21.x from 0.21.0 (not 0.22.0), so an app gets a
-  # litertlm_dart fix without a new adapter.
-  litertlm_dart: ^0.21.0
+  # stacks). Any 0.21.x from 0.21.0+3 (not 0.22.0), so an app gets a
+  # litertlm_dart fix without a new adapter; 0.21.0+3 adds the bundle
+  # reads (`readBundleToolCalling`) the native tool calls are decided by.
+  litertlm_dart: ^0.21.0+3
   ffi: ^2.1.0
   mutex: ^3.1.0
   crypto: ^3.0.6

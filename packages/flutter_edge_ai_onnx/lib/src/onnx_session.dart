@@ -70,11 +70,19 @@ base class OnnxSession extends InferenceModelSession {
 
   final OnnxMedia _media;
 
-  /// Images staged and not sent yet, and those sent in turns core's chat
-  /// keeps: what a model whose vision encoder takes one image per
-  /// conversation counts.
+  /// The images of this session's context, for a model whose context
+  /// holds one at a time ([OnnxOneImage]): [_imagesHeld] the worker's
+  /// history held at its last report, [_imagesInFlight] those of turns sent
+  /// and not reported yet, [_imagesStaged] those staged and not sent. Their
+  /// sum is never below what the next prompt hands the processor: a turn
+  /// can only keep its own images, and its report can only lower the sum.
+  /// Only a message that reaches the prompt counts (not a `systemInfo` or
+  /// `thinking` one). A client other than [GenAiFfiClient] sends no report,
+  /// so there [_imagesInFlight] only grows: on the safe side, and no such
+  /// client takes media today.
+  int _imagesHeld = 0;
+  int _imagesInFlight = 0;
   int _imagesStaged = 0;
-  int _imagesSent = 0;
 
   /// The role of the last staged message, and the images of the run of
   /// staged messages of that role: one turn of the chat template.
@@ -111,8 +119,14 @@ base class OnnxSession extends InferenceModelSession {
   /// tells the worker to (re)create the generator and, if set, send
   /// [systemInstruction] as the `system` role. Later turns rely on the
   /// persistent generator's KV cache, same posture as every other
-  /// raw-mode (SDK-owns-history) engine.
+  /// raw-mode (SDK-owns-history) engine; a [GenAiFfiClient]'s worker also
+  /// starts a session whose first turn it never ran on the next turn it
+  /// gets (`SessionTurns.startsSession`).
   bool _isFirstTurn = true;
+
+  /// How many turns [_drainTurn] has taken: a first turn the worker never
+  /// ran puts [_isFirstTurn] back only while it is still the last one taken.
+  int _drains = 0;
 
   /// True while a turn currently streaming has had [stopGeneration] called
   /// on it.
@@ -152,8 +166,9 @@ base class OnnxSession extends InferenceModelSession {
       message,
       media: _media,
       imagesInTurn: staged?['role'] == _runRole ? _runImages : 0,
-      imagesHeld: _imagesStaged + _imagesSent,
+      imagesHeld: _imagesHeld + _imagesInFlight + _imagesStaged,
       content: staged?['content'],
+      reachesPrompt: staged != null,
     );
     if (refusal != null) throw refusal;
   }
@@ -176,8 +191,8 @@ base class OnnxSession extends InferenceModelSession {
         _runImages = 0;
       }
       _runImages += images;
+      _imagesStaged += images;
     }
-    _imagesStaged += images;
     if (message.type == MessageType.toolCall) _stagedToolCall = true;
   }
 
@@ -190,11 +205,25 @@ base class OnnxSession extends InferenceModelSession {
   /// Any other turn — a live generator, nothing replayed, a client other
   /// than [GenAiFfiClient], which takes no history — sends everything staged
   /// as one user turn, as before.
+  ///
+  /// [unsent] is for a turn the worker never ran (stopped while it waited,
+  /// a closed session or client, a dead worker): when the turn was the
+  /// first and no later turn has been taken since, the next turn is the
+  /// first again. A later turn taken before the report went out as a
+  /// continuation; with a [GenAiFfiClient], whose turns all carry the system
+  /// instruction, the worker starts the session on it, the system
+  /// instruction in its context once, and the session goes on from it (with
+  /// any other client that turn runs without the system instruction). A
+  /// later turn the worker never ran changes nothing.
+  /// Nothing staged is put back: core's chat replays a taken-back turn
+  /// into a new session.
   ({
     GenAiTurn turn,
     List<Map<String, Object>>? seed,
     List<Uint8List> images,
     List<Uint8List> audios,
+    int imagesSent,
+    void Function() unsent,
   })
   _drainTurn() {
     final flat = _queryBuffer.toString();
@@ -220,7 +249,13 @@ base class OnnxSession extends InferenceModelSession {
       // generator with an empty KV cache, so a `_isFirstTurn`-only gate
       // silently drops the system prompt for the rest of the conversation
       // the first time the turn is interrupted (see `_forceResetOnNextTurn`).
-      systemInstruction: startFresh ? systemInstruction : null,
+      // [GenAiFfiClient] gets it on every turn: its worker puts it in the
+      // context once, on the turn that starts the session there, which is
+      // not this turn's flag alone when an earlier first turn never reached
+      // it (see [unsent] below).
+      systemInstruction: startFresh || client is GenAiFfiClient
+          ? systemInstruction
+          : null,
       isFirstTurn: startFresh,
       maxOutputTokens: maxOutputTokens,
       searchOptions: onnxSearchOptions(
@@ -229,6 +264,8 @@ base class OnnxSession extends InferenceModelSession {
       ),
       sessionId: sessionId,
     );
+    final wasFirstTurn = _isFirstTurn;
+    final drain = ++_drains;
     _isFirstTurn = false;
     _forceResetOnNextTurn = false;
     _stoppedThisTurn = false;
@@ -241,11 +278,21 @@ base class OnnxSession extends InferenceModelSession {
     final audios = media == null
         ? onnxMediaOf(staged, onnxAudiosKey)
         : onnxMediaOfMessage(media, onnxAudiosKey);
-    _imagesSent += _imagesStaged;
+    final sent = _imagesStaged;
+    _imagesInFlight += sent;
     _imagesStaged = 0;
     _runRole = null;
     _runImages = 0;
-    return (turn: turn, seed: replay?.seed, images: images, audios: audios);
+    return (
+      turn: turn,
+      seed: replay?.seed,
+      images: images,
+      audios: audios,
+      imagesSent: sent,
+      unsent: () {
+        if (wasFirstTurn && drain == _drains) _isFirstTurn = true;
+      },
+    );
   }
 
   /// Records whether [stopGeneration] was called during the turn that just
@@ -297,12 +344,17 @@ base class OnnxSession extends InferenceModelSession {
   /// The turn is sent when this is called, as core's chat and structured
   /// session expect; listen to [EngineTurn.text] right away. A text never
   /// listened to cannot stop the turn, which then decodes to its end.
+  ///
+  /// Turns of one session may overlap: each is queued behind the last, and
+  /// a first turn the worker never runs (stopped while it waits) leaves the
+  /// session to the next turn the worker gets, which a [GenAiFfiClient]'s
+  /// worker starts with the system instruction, whether it was started
+  /// before or after that report. With any other client a turn started
+  /// before the report runs without it.
   @override
   EngineTurn startTurn() {
     _assertNotClosed();
-    final imagesBefore = _imagesSent;
-    final (:turn, :seed, :images, :audios) = _drainTurn();
-    final sentImages = _imagesSent - imagesBefore;
+    final (:turn, :seed, :images, :audios, :imagesSent, :unsent) = _drainTurn();
     final started = startGenAiTurn(
       client,
       turn,
@@ -312,12 +364,20 @@ base class OnnxSession extends InferenceModelSession {
       audios: audios,
     );
     final workerEnd = started.end;
+    // The worker's report settles the count, whether or not the text is
+    // listened to: the images its history holds now, or null for a turn
+    // the worker never ran, whose images are released; [unsent] then says
+    // whether the next turn is the first again.
+    final accounted = started.imagesHeld?.then((held) {
+      _imagesInFlight -= imagesSent;
+      if (held != null) {
+        _imagesHeld = held;
+      } else {
+        unsent();
+      }
+    });
     return EngineTurn(
-      text: _streamTurn(
-        started.text,
-        workerEnd,
-        takenBack: () => _imagesSent -= sentImages,
-      ),
+      text: _streamTurn(started.text, workerEnd, accounted: accounted),
       end: workerEnd?.then((end) => isClosing ? TurnEnd.closed : end),
       // `closed` without a close of this session is a turn that failed.
       exactEnd: workerEnd?.then(
@@ -331,37 +391,31 @@ base class OnnxSession extends InferenceModelSession {
     );
   }
 
-  /// [text] as the turn's stream. [takenBack] runs when the worker takes
-  /// the turn back: it failed, or ended stopped with no text. A consumer
-  /// cancel lands at the next chunk (an `async*` waiting in `await for` is
-  /// not interrupted), so a cancelled turn has text, which the worker keeps.
+  /// [text] as the turn's stream. It ends once [accounted] (the worker's
+  /// report of the session's images) is in, so a message staged after the
+  /// stream ends is checked against the new count. The report comes with
+  /// the turn's end, before the text closes (after it only when the send
+  /// itself failed), so this barely waits.
   Stream<String> _streamTurn(
     Stream<String> text,
     Future<TurnEnd>? end, {
-    required void Function() takenBack,
+    required Future<void>? accounted,
   }) async* {
     final genSw = Stopwatch()..start();
     int? firstChunkMs;
     var chunkCount = 0;
     var completedNormally = false;
-    var sawText = false;
     try {
       await for (final chunk in text) {
         firstChunkMs ??= genSw.elapsedMilliseconds;
         chunkCount++;
-        if (chunk.isNotEmpty) sawText = true;
         yield chunk;
       }
       completedNormally = true;
       _logGenerationStats(genSw, firstChunkMs, chunkCount);
-      if (!sawText &&
-          (_stoppedThisTurn ||
-              await end?.catchError((Object _) => TurnEnd.closed) ==
-                  TurnEnd.stopped)) {
-        takenBack();
-      }
+      await accounted;
     } on Object {
-      takenBack();
+      await accounted;
       rethrow;
     } finally {
       // Only for a client whose worker does not settle its turns (end ==
@@ -415,6 +469,10 @@ base class OnnxSession extends InferenceModelSession {
 
   @override
   Future<void> stopGeneration() {
+    // A closed legacy session shares its key with the session that replaced
+    // it, so its stop would stop that session's turn; closeSession stops this
+    // session's own turn through the client.
+    if (isClosing) return Future.value();
     _stoppedThisTurn = true;
     return client.stopGeneration(sessionId: sessionId);
   }

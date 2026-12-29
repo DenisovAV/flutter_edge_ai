@@ -25,8 +25,8 @@ Installs the agent skills `flutter_edge_ai` bundles — this package depends on 
 
 ```yaml
 dependencies:
-  flutter_edge_ai: ^2.9.6
-  flutter_edge_ai_onnx: ^0.11.2
+  flutter_edge_ai: ^2.9.7
+  flutter_edge_ai_onnx: ^0.12.0
 ```
 
 Embeddings also need `flutter_edge_ai_embeddings`, which supplies the tokenizers
@@ -123,8 +123,8 @@ profile, not of the output's name, and should move there.
 
 ## Inference — `OnnxEngine`
 
-Text, and natively images and audio for a folder with a vision or speech
-encoder (see [Images and audio](#images-and-audio)); no video. LoRA adapters:
+Text, and natively images and audio for an LFM2-VL or Gemma 4 folder,
+audio for Gemma 4 only (see [Images and audio](#images-and-audio)); no video. LoRA adapters:
 see [LoRA adapters](#lora-adapters) below. `openSession` / `openChat` open
 independent sessions on the same loaded model (on web, see below). Each holds its own ORT-GenAI
 generator, so its context
@@ -228,8 +228,11 @@ await chat.addQuery(
   that medium is an `UnsupportedError`. On the web every message with media
   is.
 - **Limits.** Images JPEG or PNG, audio WAV, MP3 or FLAC; at most
-  `maxNumImages` (default 1) images a turn; one image a conversation on a
-  folder whose vision encoder takes one (InternVL3); video refused; text
+  `maxNumImages` (default 1) images a turn; one image in the context at a
+  time on a folder whose vision encoder takes one (InternVL3) and on a
+  Gemma 4 one on the GPU (below): another is taken in a new session, after
+  `clearHistory()`, or once the chat has trimmed the first one's exchange
+  out of the context; video refused; text
   holding the processor's media marker (`<image>`, `<|image|>`,
   `<|audio|>`, ...) refused. Bytes ORT-GenAI then fails to decode, like a
   second Gemma 4 clip in a conversation, are an `ArgumentError` on
@@ -237,14 +240,52 @@ await chat.addQuery(
 - **Cost.** ORT-GenAI takes media only in a generator's first inputs, so a
   turn that brings an image or a clip prefills the whole conversation
   again, every earlier image and clip included. A text turn is appended.
+- **Gemma 4 on the GPU holds one image in the context at a time** (ORT-GenAI 0.20.0,
+  macOS, 2026-12-28, `justinchuby/gemma-4-e2b-it-onnx`). The published
+  `f16/webgpu` export does not load: ORT refuses its graph capture. With
+  graph capture off it answers one image and a clip, but a second image
+  failed in ORT's WebGPU vision encoder (`Reshape_node_1734`), in the same
+  message or on a later turn, since a media turn resends the conversation;
+  it failed for the same image sent twice too, and once a second such turn
+  aborted the process. So a `gemma4` folder whose vision encoder runs on
+  the GPU refuses an image while its context holds one, with an
+  `UnsupportedError` before it reaches ORT, whatever `maxNumImages` says.
+  For several images load a CPU export on the CPU (`preferredBackend:
+  PreferredBackend.cpu`, since an unset load may try WebGPU first on macOS; a
+  folder whose vision encoder runs on the CPU):
+  `Q4_K_M/default` answered two images in one message and one on a later
+  turn. SmolVLM2's
+  WebGPU export takes two images.
 - **Encoders** run where their `genai_config.json` section says, else where
   the decoder runs: ORT-GenAI 0.20.0 sets only the decoder's providers. An
   explicit `preferredVisionBackend`/`preferredAudioBackend` that differs is
   an `UnsupportedError` before any load. A GPU load runs each encoder once,
   so an encoder the GPU cannot run falls back at load.
 
-Measured on macOS arm64, CPU and WebGPU: litetune's SmolVLM2-500M
-(`lfm2_vl`) and InternVL3-1B folders, and a Gemma 4 E2B export's audio.
+Run on 2026-12-27 with litetune exports, ORT-GenAI 0.20.0:
+
+- macOS arm64, CPU and WebGPU: images with SmolVLM2-500M and InternVL3-1B
+  (both `lfm2_vl` folders); on the CPU, audio with a Gemma 4 E2B test export.
+- Linux x64, Windows x64, Android arm64 (Galaxy S24) and the iOS simulator,
+  CPU: images with SmolVLM2-500M, audio with the Gemma 4 test export.
+
+That Gemma 4 export has random weights: its replies equal Python
+onnxruntime-genai's, which shows the path, not answer quality.
+
+Run on 2026-12-28 on macOS arm64 with a real Gemma 4 E2B,
+`justinchuby/gemma-4-e2b-it-onnx`:
+
+- CPU (`Q4_K_M/default`): it reads the sign, names the circle, describes two
+  images in one message and transcribes a clip word for word. ORT-GenAI
+  refused to rewind its stopped turn ("Requested length of rewind is greater
+  than the current length"), so the turn after it rebuilt the context from
+  the conversation.
+- WebGPU (`f16/webgpu`, with `enableGraphCapture` set to `"0"` in its
+  `genai_config.json`): one image and a clip answer right; a
+  second image is refused (above).
+
+Not run: an LFM2-VL model itself (no ORT-GenAI export of one is published),
+an iPhone, Windows ARM64.
 
 ### What a turn reports
 
@@ -523,8 +564,8 @@ itself the first time you run inference. Each call runs a stateless
 persistent session), formatted with the model's own `chat_template`.
 `PreferredBackend.cpu` is WASM and `gpu` WebGPU, with the order, fallback
 and `backendFallback` of the native arm; unset is gpu: WebGPU first, then
-WASM. Text only: `supportImage` or `supportAudio` throws
-`UnsupportedError` at load on the web, and so does `loraPath`. `openSession` /
+WASM. Text only: a message with an image or audio is an
+`UnsupportedError` on the web, and so is `loraPath` when a session opens. `openSession` /
 `openChat` sessions each keep their own history on the one pipeline, and
 their turns run one at a time. An open session holds no KV
 cache, only its history, so `maxConcurrentSessions` is unlimited unless you

@@ -61,13 +61,22 @@ OnnxMedia _media({
   bool image = true,
   bool audio = true,
   int maxImages = 1,
-  bool oneImage = false,
+  OnnxOneImage? oneImage,
 }) => onnxModelMedia(
   _config(type, speech: true),
   supportImage: image,
   supportAudio: audio,
   maxImages: maxImages,
   oneImage: oneImage,
+);
+
+/// The refusal of a second image, whose message holds [reason].
+Matcher _oneImageRefused(String reason) => throwsA(
+  isA<UnsupportedError>().having(
+    (e) => '${e.message}',
+    'message',
+    allOf(contains('one image'), contains(reason)),
+  ),
 );
 
 void main() {
@@ -79,7 +88,7 @@ void main() {
         supportImage: true,
         supportAudio: true,
         maxImages: 1,
-        oneImage: false,
+        oneImage: null,
       );
       expect(text.image, isFalse);
       expect(text.audio, isFalse);
@@ -114,7 +123,7 @@ void main() {
         supportImage: true,
         supportAudio: true,
         maxImages: 1,
-        oneImage: false,
+        oneImage: null,
       );
       expect((media.image, media.audio), (false, false));
       expect(media.imageMissing, contains('model.decoder.pipeline'));
@@ -169,7 +178,7 @@ void main() {
         supportImage: true,
         supportAudio: true,
         maxImages: 1,
-        oneImage: false,
+        oneImage: null,
       );
       expect(
         refusal(
@@ -261,13 +270,68 @@ void main() {
         isUser: true,
       );
       expect(
-        refusal(one, media: _media(oneImage: true), imagesHeld: 1),
+        refusal(
+          one,
+          media: _media(oneImage: OnnxOneImage.fixedBatch),
+          imagesHeld: 1,
+        ),
         isA<UnsupportedError>().having(
           (e) => e.message,
           'message',
-          contains('one image per prompt'),
+          allOf(
+            contains('one image per prompt'),
+            contains('it would hold 2'),
+            contains('clearHistory()'),
+          ),
         ),
       );
+    });
+
+    test('a second image of a Gemma 4 encoder on the GPU is an '
+        'UnsupportedError naming the measured failure', () {
+      final one = Message.withImage(
+        text: 'x',
+        imageBytes: _png(1),
+        isUser: true,
+      );
+      final media = _media(maxImages: 2, oneImage: OnnxOneImage.gemma4Gpu);
+      expect(refusal(one, media: media), isNull);
+      for (final (message, held) in [
+        (one, 1),
+        (
+          Message.withImages(
+            text: 'x',
+            imageBytes: [_png(1), _png(2)],
+            isUser: true,
+          ),
+          0,
+        ),
+      ]) {
+        expect(
+          refusal(message, media: media, imagesHeld: held),
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('ORT-GenAI 0.20.0'),
+              contains('Reshape_node_1734'),
+              // From the sum: none was held when one message brings two.
+              contains('with this message it would hold 2'),
+              contains('clearHistory()'),
+            ),
+          ),
+        );
+      }
+    });
+
+    test('only a Gemma 4 vision encoder on the GPU holds one image', () {
+      expect(
+        onnxGpuOneImage(_config('gemma4'), PreferredBackend.gpu),
+        OnnxOneImage.gemma4Gpu,
+      );
+      expect(onnxGpuOneImage(_config('gemma4'), PreferredBackend.cpu), isNull);
+      expect(onnxGpuOneImage(_config('gemma4'), null), isNull);
+      expect(onnxGpuOneImage(_config('lfm2_vl'), PreferredBackend.gpu), isNull);
     });
 
     test('text holding a marker the processor reads is an ArgumentError, '
@@ -467,7 +531,7 @@ void main() {
 
     /// [model] over a fake worker, loaded as a Gemma 4 folder that takes
     /// images and audio.
-    Future<void> open({bool oneImage = false, int maxImages = 2}) async {
+    Future<void> open({OnnxOneImage? oneImage, int maxImages = 2}) async {
       final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
       final media = _media(maxImages: maxImages, oneImage: oneImage);
       await loadGenAiModel(
@@ -539,6 +603,662 @@ void main() {
       expect(model.activeVisionBackend, PreferredBackend.cpu);
       expect(model.activeAudioBackend, PreferredBackend.cpu);
     });
+
+    /// Waits until the worker log holds [entry], [times] times.
+    Future<void> logged(String entry, {int times = 1}) async {
+      final log = File('${tmp.path}/worker.log');
+      while (!log.existsSync() ||
+          entry.allMatches(log.readAsStringSync()).length < times) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+    }
+
+    void release() => File('${tmp.path}/worker.log.release').createSync();
+
+    // A prompt the worker takes back gives back its own images only: the
+    // replayed seed, image included, stays in the worker's history, however
+    // the prompt ends.
+    for (final (name, script, outcome) in [
+      (
+        'refused (context full)',
+        {'contextFull': true},
+        throwsA(isA<ContextLimitException>()),
+      ),
+      (
+        'failed',
+        {'throw': true},
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('fake generation failed'),
+          ),
+        ),
+      ),
+      (
+        'refused for its media',
+        {'badMedia': 'fake image not decoded'},
+        throwsA(isA<ArgumentError>()),
+      ),
+      ('stopped before any text', {'untilStopped': true}, null),
+    ]) {
+      test('a $name prompt after a replayed image gives back its own '
+          'images only: the seed keeps its image in the worker', () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.gemma4Gpu);
+        final session = await model.openSession();
+        for (final m in [
+          Message.withImage(text: 'Look.', imageBytes: _png(7), isUser: true),
+          Message.text(text: 'A cat.'),
+          Message.text(text: jsonEncode(script), isUser: true),
+        ]) {
+          await session.addQueryChunk(m);
+        }
+        if (outcome != null) {
+          await expectLater(session.getResponse(), outcome);
+        } else {
+          // ignore: invalid_use_of_protected_member
+          final turn = session.startTurn();
+          final text = turn.text.join();
+          await logged('generate:');
+          await session.stopGeneration();
+          expect(await text, isEmpty);
+          expect(await turn.end, TurnEnd.stopped);
+        }
+        await expectLater(
+          session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          _oneImageRefused('Reshape_node_1734'),
+        );
+      });
+    }
+
+    test('a turn the model ends at once with no text keeps its image, a '
+        'stop that lands after it included', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        image({'chunks': <String>[], 'gateAtTail': true}),
+      );
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final text = turn.text.join();
+      await logged('tail');
+      // The worker has ended the turn; the stop reaches no live turn.
+      await session.stopGeneration();
+      release();
+      expect(await text, isEmpty);
+      expect(await turn.end, TurnEnd.endOfSequence);
+      await expectLater(
+        session.addQueryChunk(
+          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+        ),
+        _oneImageRefused('Reshape_node_1734'),
+      );
+    });
+
+    test(
+      'a replay stopped while it waits behind another session is never '
+      'sent: its images are given back and nothing of it is staged again',
+      () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.gemma4Gpu);
+        final busy = await model.openSession();
+        final session = await model.openSession(systemInstruction: 'be brief');
+        await busy.addQueryChunk(
+          Message.text(
+            text: jsonEncode({
+              'chunks': ['ok'],
+              'gate': true,
+            }),
+            isUser: true,
+          ),
+        );
+        final busyReply = busy.getResponse();
+        await logged('generate:');
+        // The replayed history holds the image; the prompt is text.
+        for (final m in [
+          image({'chunks': <String>[]}, 7),
+          Message.text(text: 'Hi.'),
+          Message.text(text: 'And now?', isUser: true),
+        ]) {
+          await session.addQueryChunk(m);
+        }
+        // ignore: invalid_use_of_protected_member
+        final turn = session.startTurn();
+        final text = turn.text.join();
+        await session.stopGeneration();
+        release();
+        expect(await busyReply, 'ok');
+        expect(await text, isEmpty);
+        expect(await turn.end, TurnEnd.stopped);
+        expect(media(), isEmpty);
+        // Nothing reached the worker, so another image is taken, and the
+        // session puts nothing back: core's chat replays a taken-back turn
+        // into a new session.
+        await session.addQueryChunk(image({'echoSeed': true}, 3));
+        final next = await session.getResponse();
+        expect(next, isNot(contains('"content":"Hi."')));
+        expect(media(), [startsWith('media:')]);
+      },
+    );
+
+    /// A turn of [busy] that holds the worker until [release], once the
+    /// worker runs it: the [times]th `generate:` entry of the log.
+    Future<({Future<String> reply})> hold(
+      InferenceModelSession busy, {
+      int times = 1,
+    }) async {
+      await busy.addQueryChunk(
+        Message.text(
+          text: jsonEncode({
+            'chunks': ['ok'],
+            'gate': true,
+          }),
+          isUser: true,
+        ),
+      );
+      final reply = busy.getResponse();
+      await logged('generate:', times: times);
+      return (reply: reply);
+    }
+
+    /// The next turn's script: what the worker got as the first-turn flag
+    /// and the system instruction.
+    Message fresh() => Message.text(
+      text: jsonEncode({'echoIsFirstTurn': true, 'echoSystem': true}),
+      isUser: true,
+    );
+
+    test('a first turn stopped while it waits is never sent: the next turn '
+        'is the first, with the system instruction', () async {
+      final busy = await model.openSession();
+      final session = await model.openSession(systemInstruction: 'be brief');
+      final (reply: busyReply) = await hold(busy);
+      await session.addQueryChunk(
+        Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+      );
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final text = turn.text.join();
+      await session.stopGeneration();
+      release();
+      expect(await busyReply, 'ok');
+      expect(await text, isEmpty);
+      expect(await turn.end, TurnEnd.stopped);
+      await session.addQueryChunk(fresh());
+      expect(
+        await session.getResponse(),
+        allOf(contains('[isFirstTurn=true]'), contains('[system=be brief]')),
+      );
+    });
+
+    test(
+      'a turn started before a never-sent first turn is reported goes on '
+      'from it: the turn after it does not start the session again',
+      () async {
+        final busy = await model.openSession();
+        final session = await model.openSession(systemInstruction: 'be brief');
+        final (reply: busyReply) = await hold(busy);
+        await session.addQueryChunk(
+          Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+        );
+        // ignore: invalid_use_of_protected_member
+        final first = session.startTurn();
+        final firstText = first.text.join();
+        await session.stopGeneration();
+        // Started before the first turn's report, which comes once [busy] ends.
+        await session.addQueryChunk(
+          Message.text(
+            text: jsonEncode({
+              'chunks': ['two'],
+            }),
+            isUser: true,
+          ),
+        );
+        // ignore: invalid_use_of_protected_member
+        final secondText = session.startTurn().text.join();
+        release();
+        expect(await busyReply, 'ok');
+        expect(await firstText, isEmpty);
+        expect(await first.end, TurnEnd.stopped);
+        expect(await secondText, 'two');
+        // The second turn's context is kept: the third is its next turn.
+        await session.addQueryChunk(
+          Message.text(
+            text: jsonEncode({'echoIsFirstTurn': true, 'echoSession': true}),
+            isUser: true,
+          ),
+        );
+        expect(
+          await session.getResponse(),
+          allOf(contains('turn=2]'), contains('[isFirstTurn=false]')),
+        );
+      },
+    );
+
+    /// The next turn's script: the session and turn the worker ran it as,
+    /// and the system message the session's context holds.
+    Message context([Map<String, Object> more = const {}]) => Message.text(
+      text: jsonEncode({'echoSession': true, 'echoSystem': true, ...more}),
+      isUser: true,
+    );
+
+    test('a turn started before a never-sent first turn is reported starts the '
+        'session in the worker: it and every later turn hold the system '
+        'instruction once', () async {
+      final busy = await model.openSession();
+      final session = await model.openSession(systemInstruction: 'be brief');
+      final (reply: busyReply) = await hold(busy);
+      await session.addQueryChunk(
+        Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+      );
+      // ignore: invalid_use_of_protected_member
+      final first = session.startTurn();
+      final firstText = first.text.join();
+      await session.stopGeneration();
+      // Started before the first turn's report, which comes once [busy]
+      // ends: it goes out as a continuation of a turn the worker never ran.
+      await session.addQueryChunk(context());
+      // ignore: invalid_use_of_protected_member
+      final secondText = session.startTurn().text.join();
+      release();
+      expect(await busyReply, 'ok');
+      expect(await firstText, isEmpty);
+      expect(await first.end, TurnEnd.stopped);
+      expect(await secondText, '[session=2 turn=1][system=be brief]');
+      for (final turn in [2, 3]) {
+        await session.addQueryChunk(context());
+        expect(
+          await session.getResponse(),
+          '[session=2 turn=$turn][system=be brief]',
+        );
+      }
+    });
+
+    test('a later turn stopped while it waits leaves the session as it was: '
+        'the next turn is not the first', () async {
+      final busy = await model.openSession();
+      final session = await model.openSession(systemInstruction: 'be brief');
+      await session.addQueryChunk(context());
+      expect(
+        await session.getResponse(),
+        '[session=2 turn=1][system=be brief]',
+      );
+      final (reply: busyReply) = await hold(busy);
+      await session.addQueryChunk(
+        Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+      );
+      // ignore: invalid_use_of_protected_member
+      final second = session.startTurn();
+      final secondText = second.text.join();
+      await session.stopGeneration();
+      release();
+      expect(await busyReply, 'ok');
+      expect(await secondText, isEmpty);
+      expect(await second.end, TurnEnd.stopped);
+      await session.addQueryChunk(context({'echoIsFirstTurn': true}));
+      expect(
+        await session.getResponse(),
+        '[session=2 turn=2][isFirstTurn=false][system=be brief]',
+      );
+    });
+
+    test('openSession and createSession: every turn holds the system '
+        'instruction once', () async {
+      final open = await model.openSession(systemInstruction: 'be brief');
+      for (final turn in [1, 2, 3]) {
+        await open.addQueryChunk(context());
+        expect(
+          await open.getResponse(),
+          '[session=1 turn=$turn][system=be brief]',
+        );
+      }
+      final legacy = await model.createSession(systemInstruction: 'be terse');
+      for (final turn in [1, 2, 3]) {
+        await legacy.addQueryChunk(context());
+        expect(
+          await legacy.getResponse(),
+          '[session=null turn=$turn][system=be terse]',
+        );
+      }
+      final plain = await model.openSession();
+      await plain.addQueryChunk(context());
+      await plain.getResponse();
+      await plain.addQueryChunk(context());
+      expect(await plain.getResponse(), '[session=2 turn=2][system=null]');
+    });
+
+    test('a failed turn, a dropped generator and a stopped turn keep the '
+        'system instruction once', () async {
+      final session = await model.openSession(systemInstruction: 'be brief');
+      await session.addQueryChunk(context({'throw': true}));
+      await expectLater(session.getResponse(), throwsA(isA<StateError>()));
+      // The turn numbers say no turn after the first starts the session
+      // again: a restart would lose the context (turn=1 again), even though
+      // the restarted session would hold the instruction too.
+      await session.addQueryChunk(context({'dropGenerator': true}));
+      expect(
+        await session.getResponse(),
+        '[session=1 turn=2][system=be brief]',
+      );
+      await session.addQueryChunk(context({'untilStopped': true}));
+      // ignore: invalid_use_of_protected_member
+      final stopped = session.startTurn();
+      final text = stopped.text.join();
+      await logged('generate:1', times: 3);
+      await session.stopGeneration();
+      expect(await text, '[session=1 turn=3][system=be brief]');
+      // The stopped turn streamed no reply and is taken back: the next one
+      // is turn 3 again, on the same session.
+      for (final turn in [3, 4]) {
+        await session.addQueryChunk(context());
+        expect(
+          await session.getResponse(),
+          '[session=1 turn=$turn][system=be brief]',
+        );
+      }
+    });
+
+    test('core\'s chat: every turn, and a rebuilt session\'s, holds the '
+        'system instruction once', () async {
+      final chat = await model.openChat(systemInstruction: 'be brief');
+      Future<String> reply() async {
+        final response = await chat.generateChatResponse();
+        return (response as TextResponse).token;
+      }
+
+      for (final turn in [1, 2]) {
+        await chat.addQueryChunk(context());
+        expect(await reply(), '[session=1 turn=$turn][system=be brief]');
+      }
+      await chat.clearHistory(
+        replayHistory: const [
+          Message(text: 'Hi.', isUser: true),
+          Message(text: 'Hello.'),
+        ],
+      );
+      for (final turn in [1, 2]) {
+        await chat.addQueryChunk(context());
+        expect(
+          await reply(),
+          allOf(contains('turn=$turn]'), endsWith('[system=be brief]')),
+        );
+      }
+    });
+
+    test(
+      'createSession: the turns of a closed legacy session still waiting are '
+      'never sent, and the next session holds its own image only',
+      () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.gemma4Gpu);
+        final busy = await model.openSession();
+        final (reply: busyReply) = await hold(busy);
+        // Two turns of the legacy session wait behind [busy]; the second
+        // brings an image.
+        final old = await model.createSession();
+        await old.addQueryChunk(
+          Message.text(
+            text: jsonEncode({
+              'chunks': ['a'],
+            }),
+            isUser: true,
+          ),
+        );
+        final closed = throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('closed'),
+          ),
+        );
+        // ignore: invalid_use_of_protected_member
+        final first = expectLater(old.startTurn().text.join(), closed);
+        await old.addQueryChunk(
+          image({
+            'chunks': ['b'],
+          }, 7),
+        );
+        // ignore: invalid_use_of_protected_member
+        final second = expectLater(old.startTurn().text.join(), closed);
+        final next = model.createSession(systemInstruction: 'be brief');
+        release();
+        expect(await busyReply, 'ok');
+        await first;
+        await second;
+        final session = await next;
+        expect(media(), isEmpty);
+        await session.addQueryChunk(
+          Message.withImage(
+            text: jsonEncode({'echoIsFirstTurn': true, 'echoSystem': true}),
+            imageBytes: _png(3),
+            isUser: true,
+          ),
+        );
+        expect(
+          await session.getResponse(),
+          allOf(contains('[isFirstTurn=true]'), contains('[system=be brief]')),
+        );
+        expect(media(), ['media:null:images=3:audios=']);
+        await expectLater(
+          session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          _oneImageRefused('Reshape_node_1734'),
+        );
+      },
+    );
+    test('createSession: a stop of the next legacy session stops its own '
+        'waiting turn, not one of the closed session before it', () async {
+      final busy = await model.openSession();
+      final (reply: busyReply) = await hold(busy);
+      final old = await model.createSession();
+      await old.addQueryChunk(
+        Message.text(text: jsonEncode({'chunks': <String>[]}), isUser: true),
+      );
+      // ignore: invalid_use_of_protected_member
+      final oldText = old.startTurn().text.join();
+      final oldDone = expectLater(oldText, throwsA(isA<StateError>()));
+      // The worker cannot acknowledge the reset while [busy] holds it, so
+      // the next session opens once the client stops waiting for it.
+      final session = await model.createSession();
+      await session.addQueryChunk(
+        Message.text(
+          text: jsonEncode({
+            'chunks': ['sent'],
+          }),
+          isUser: true,
+        ),
+      );
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final text = turn.text.join();
+      await session.stopGeneration();
+      release();
+      expect(await busyReply, 'ok');
+      await oldDone;
+      expect(await text, isEmpty);
+      expect(await turn.end, TurnEnd.stopped);
+    });
+
+    test('createSession: a stop of a closed legacy session does not stop the '
+        'next session\'s turn', () async {
+      final old = await model.createSession();
+      final session = await model.createSession();
+      expect(old.isClosed, isTrue);
+      final busy = await model.openSession();
+      final (reply: busyReply) = await hold(busy);
+      await session.addQueryChunk(
+        Message.text(
+          text: jsonEncode({
+            'chunks': ['sent'],
+          }),
+          isUser: true,
+        ),
+      );
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      final text = turn.text.join();
+      // The new session's turn waits behind [busy], on the legacy session's
+      // lane: a stop filed there would stop it.
+      await old.stopGeneration();
+      release();
+      expect(await busyReply, 'ok');
+      expect(await text, 'sent');
+      expect(await turn.end, TurnEnd.endOfSequence);
+    });
+
+    // The text ends only once the worker's count is in, so a message staged
+    // right after it is checked against the new count.
+    for (final (name, script) in [
+      ('stopped with no text', {'untilStopped': true}),
+      ('failed', {'throw': true}),
+    ]) {
+      test('right after the text of a turn $name ends, its image is given '
+          'back', () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.gemma4Gpu);
+        final session = await model.openSession();
+        await session.addQueryChunk(image(script));
+        // ignore: invalid_use_of_protected_member
+        final turn = session.startTurn();
+        final text = turn.text.join();
+        if (script['untilStopped'] == true) {
+          await logged('generate:');
+          await session.stopGeneration();
+          expect(await text, isEmpty);
+        } else {
+          await expectLater(text, throwsA(isA<StateError>()));
+        }
+        await session.addQueryChunk(
+          image({
+            'chunks': ['ok'],
+          }, 2),
+        );
+        expect(await session.getResponse(), 'ok');
+      });
+    }
+
+    test("one session's image does not count against another's", () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final first = await model.openSession();
+      final second = await model.openSession();
+      await first.addQueryChunk(
+        image({
+          'chunks': ['one'],
+        }),
+      );
+      expect(await first.getResponse(), 'one');
+      // A text turn first, so the second session's count is the worker's.
+      await second.addQueryChunk(
+        Message.text(
+          text: jsonEncode({
+            'chunks': ['hi'],
+          }),
+          isUser: true,
+        ),
+      );
+      expect(await second.getResponse(), 'hi');
+      await second.addQueryChunk(
+        image({
+          'chunks': ['two'],
+        }, 2),
+      );
+      expect(await second.getResponse(), 'two');
+      for (final session in [first, second]) {
+        await expectLater(
+          session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(3), isUser: true),
+          ),
+          _oneImageRefused('Reshape_node_1734'),
+        );
+      }
+    });
+
+    test('a failed turn whose text is never listened to gives its image '
+        'back', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.fixedBatch);
+      final session = await model.openSession();
+      await session.addQueryChunk(image({'throw': true}));
+      // ignore: invalid_use_of_protected_member
+      final turn = session.startTurn();
+      expect(await turn.end, TurnEnd.closed);
+      await session.addQueryChunk(
+        image({
+          'chunks': ['ok'],
+        }, 2),
+      );
+      expect(await session.getResponse(), 'ok');
+    });
+
+    test('while the context holds its one image, an image on a message the '
+        'model never sees is neither counted nor refused', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        image({
+          'chunks': ['ok'],
+        }),
+      );
+      expect(await session.getResponse(), 'ok');
+      for (final note in [
+        Message.systemInfo(text: 'note'),
+        Message.thinking(text: 'hmm'),
+      ]) {
+        await session.addQueryChunk(note.copyWith(imageBytes: _png(3)));
+      }
+      await expectLater(
+        session.addQueryChunk(
+          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+        ),
+        _oneImageRefused('Reshape_node_1734'),
+      );
+    });
+
+    test('an image on a message the model never sees does not use up the '
+        'one image', () async {
+      await model.close();
+      await open(oneImage: OnnxOneImage.gemma4Gpu);
+      final session = await model.openSession();
+      await session.addQueryChunk(
+        Message.systemInfo(text: 'note').copyWith(imageBytes: _png(3)),
+      );
+      await session.addQueryChunk(
+        image({
+          'chunks': ['ok'],
+        }),
+      );
+      expect(await session.getResponse(), 'ok');
+      expect(media(), ['media:1:images=1:audios=']);
+    });
+
+    test(
+      'an image list changed after staging is sent as it was staged',
+      () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.gemma4Gpu);
+        final session = await model.openSession();
+        final images = [_png(1)];
+        await session.addQueryChunk(
+          Message(
+            text: jsonEncode({
+              'chunks': ['ok'],
+            }),
+            isUser: true,
+            images: images,
+          ),
+        );
+        images.add(_png(2));
+        await session.getResponse();
+        expect(media(), ['media:1:images=1:audios=']);
+      },
+    );
 
     test(
       'a replayed history seeds the fresh generator with its media',
@@ -616,7 +1336,7 @@ void main() {
       'the worker keeps the stopped turn, and so does the image count',
       () async {
         await model.close();
-        await open(oneImage: true);
+        await open(oneImage: OnnxOneImage.fixedBatch);
         final session = await model.openSession();
         await session.addQueryChunk(
           image({
@@ -635,39 +1355,51 @@ void main() {
           () => session.addQueryChunk(
             Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
           ),
-          throwsUnsupportedError,
+          _oneImageRefused('fixed batch of 1'),
         );
       },
     );
 
-    test('a one-image encoder holds one image a conversation; a turn taken '
-        'back gives it back', () async {
-      await model.close();
-      await open(oneImage: true);
-      final session = await model.openSession();
-      // A failed turn and a stop that streamed no text are taken back.
-      await session.addQueryChunk(image({'throw': true}));
-      await expectLater(session.getResponse(), throwsA(anything));
-      await session.addQueryChunk(
-        image({'chunks': <String>[], 'end': 'stopped'}),
-      );
-      await session.getResponse();
-      await session.addQueryChunk(
-        image({
-          'chunks': ['ok'],
-        }),
-      );
-      expect(await session.getResponse(), 'ok');
-      expect(
-        () => session.addQueryChunk(
-          Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
-        ),
-        throwsUnsupportedError,
-      );
-      // Text goes on.
-      await session.addQueryChunk(Message.text(text: 'More?', isUser: true));
-      await session.getResponse();
-    });
+    test(
+      'a one-image encoder holds one image in the context at a time; a turn taken '
+      'back gives it back',
+      () async {
+        await model.close();
+        await open(oneImage: OnnxOneImage.fixedBatch);
+        final session = await model.openSession();
+        // A failed turn and a stop that streamed no text are taken back.
+        await session.addQueryChunk(image({'throw': true}));
+        await expectLater(
+          session.getResponse(),
+          throwsA(
+            isA<StateError>().having(
+              (e) => e.message,
+              'message',
+              contains('fake generation failed'),
+            ),
+          ),
+        );
+        await session.addQueryChunk(
+          image({'chunks': <String>[], 'end': 'stopped'}),
+        );
+        await session.getResponse();
+        await session.addQueryChunk(
+          image({
+            'chunks': ['ok'],
+          }),
+        );
+        expect(await session.getResponse(), 'ok');
+        expect(
+          () => session.addQueryChunk(
+            Message.withImage(text: 'And?', imageBytes: _png(2), isUser: true),
+          ),
+          _oneImageRefused('fixed batch of 1'),
+        );
+        // Text goes on.
+        await session.addQueryChunk(Message.text(text: 'More?', isUser: true));
+        await session.getResponse();
+      },
+    );
 
     test('a marker is refused in every message of the history and in the '
         'system instruction', () async {
@@ -803,6 +1535,113 @@ void main() {
       expect(model.activeBackend, PreferredBackend.cpu);
       expect(model.activeVisionBackend, PreferredBackend.cpu);
       expect(model.activeAudioBackend, PreferredBackend.cpu);
+    });
+
+    test('a Gemma 4 folder whose vision encoder runs on the GPU holds one '
+        'image in the context at a time; on the CPU it takes two', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final two = Message.withImages(
+        text: 'x',
+        imageBytes: [_png(1), _png(2)],
+        isUser: true,
+      );
+      for (final (backend, device) in [
+        (PreferredBackend.gpu, 'WebGPU'),
+        (PreferredBackend.cpu, 'CPU'),
+      ]) {
+        write(_config('gemma4'));
+        File(
+          '${tmp.path}/fake_config.json',
+        ).writeAsStringSync(jsonEncode({'deviceType': device}));
+        final engine = OnnxEngine(
+          clientFactory: () =>
+              GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+          backendFallback: false,
+        );
+        final model = await engine.createModel(
+          spec(),
+          RuntimeConfig(
+            maxTokens: 1024,
+            modelPath: '${tmp.path}/genai_config.json',
+            preferredBackend: backend,
+            supportImage: true,
+            maxNumImages: 2,
+          ),
+        );
+        try {
+          expect(model.activeBackend, backend);
+          expect(model.activeVisionBackend, backend);
+          final session = await model.openSession();
+          if (backend == PreferredBackend.gpu) {
+            await expectLater(
+              session.addQueryChunk(two),
+              throwsA(
+                isA<UnsupportedError>().having(
+                  (e) => e.message,
+                  'message',
+                  contains('Reshape_node_1734'),
+                ),
+              ),
+            );
+          } else {
+            await session.addQueryChunk(two);
+          }
+        } finally {
+          await model.close();
+        }
+      }
+    });
+
+    test('a Gemma 4 folder holds one image only where its vision encoder '
+        'ends up on the GPU: not after a fallback to the CPU, not with the '
+        'encoder on the CPU', () async {
+      OnnxEngine.debugPlatform = 'macos';
+      final two = Message.withImages(
+        text: 'x',
+        imageBytes: [_png(1), _png(2)],
+        isUser: true,
+      );
+      for (final (name, config, fake, decoder) in [
+        (
+          'fallback',
+          _config('gemma4'),
+          {'deviceType': 'WebGPU', 'failProbe': true},
+          PreferredBackend.cpu,
+        ),
+        (
+          'cpu encoder',
+          _config('gemma4', visionOptions: {'provider_options': <Object>[]}),
+          {'deviceType': 'WebGPU'},
+          PreferredBackend.gpu,
+        ),
+      ]) {
+        write(config);
+        File(
+          '${tmp.path}/fake_config.json',
+        ).writeAsStringSync(jsonEncode(fake));
+        final model =
+            await OnnxEngine(
+              clientFactory: () =>
+                  GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+            ).createModel(
+              spec(),
+              RuntimeConfig(
+                maxTokens: 1024,
+                modelPath: '${tmp.path}/genai_config.json',
+                preferredBackend: PreferredBackend.gpu,
+                supportImage: true,
+                maxNumImages: 2,
+              ),
+            );
+        try {
+          expect(model.activeBackend, decoder, reason: name);
+          expect(model.activeVisionBackend, PreferredBackend.cpu, reason: name);
+          final session = await model.openSession();
+          await session.addQueryChunk(two);
+        } finally {
+          await model.close();
+        }
+      }
     });
 
     test('a preferredVisionBackend the folder cannot honour is refused '

@@ -133,10 +133,10 @@ packages:
     dependency: transitive
     description:
       name: dart_sentencepiece_tokenizer
-      sha256: "23fd14a3a7a736e0a85c329ab0227f8eaf9626ef83b1d98b6f37fbc284fca8c8"
+      sha256: ea4e3a9bc8397b6b0325ffa55c5eba2c0e922d49bbe13c36afd46ffce64c3988
       url: "https://pub.dev"
     source: hosted
-    version: "1.4.1"
+    version: "1.4.4"
   data_assets:
     dependency: transitive
     description:
@@ -273,7 +273,7 @@ packages:
       path: ".."
       relative: true
     source: path
-    version: "2.9.6"
+    version: "2.9.7"
   flutter_edge_ai_agent:
     dependency: "direct main"
     description:
@@ -308,14 +308,14 @@ packages:
       path: "../../flutter_edge_ai_embeddings"
       relative: true
     source: path
-    version: "2.3.3"
+    version: "2.3.4"
   flutter_edge_ai_litertlm:
     dependency: "direct main"
     description:
       path: "../../flutter_edge_ai_litertlm"
       relative: true
     source: path
-    version: "1.25.2"
+    version: "1.26.0"
   flutter_edge_ai_mediapipe:
     dependency: "direct main"
     description:
@@ -329,7 +329,7 @@ packages:
       path: "../../flutter_edge_ai_onnx"
       relative: true
     source: path
-    version: "0.11.2"
+    version: "0.12.0"
   flutter_edge_ai_qdrant:
     dependency: "direct main"
     description:
@@ -350,7 +350,7 @@ packages:
       path: "../../flutter_edge_ai_speech"
       relative: true
     source: path
-    version: "0.8.1"
+    version: "0.8.2"
   flutter_edge_ai_sqlite:
     dependency: "direct main"
     description:
@@ -770,7 +770,7 @@ packages:
       path: "../../litertlm_dart"
       relative: true
     source: path
-    version: "0.21.0+1"
+    version: "0.21.0+3"
   logging:
     dependency: transitive
     description:

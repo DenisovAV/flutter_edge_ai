@@ -156,6 +156,7 @@ export 'src/ffi/npu_vendor_host.dart'
 export 'src/runtime/constrained_decoding_hosts.dart'
     show
         LiteRtLmConstrainedDecodingRow,
+        liteRtLmConstrainedDecodingCandidateRows,
         liteRtLmConstrainedDecodingRefusal,
         liteRtLmConstrainedDecodingRows;
 export 'src/ffi/open_session_backing.dart'

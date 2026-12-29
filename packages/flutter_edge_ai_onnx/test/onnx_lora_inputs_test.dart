@@ -9,12 +9,14 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_graph_reader.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_lora_inputs.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_gen_ai_client.dart';
+import 'fakes/fake_gen_ai_worker.dart';
 
 // --- a minimal protobuf writer for ModelProto ---------------------------
 //
@@ -480,6 +482,54 @@ void main() {
       expect(onnxOneImageVisionEncoder(config(), many), isFalse);
       // Gemma 4 runs its encoder once per image: a batch of 1 is no limit.
       expect(onnxOneImageVisionEncoder(config(type: 'gemma4'), one), isFalse);
+    });
+
+    test('OnnxEngine reads the fixed batch at load: the model holds one '
+        'image in the context at a time', () async {
+      final dir = visionDir(_vision('pixel_values', [1, 1024, 588]));
+      File('$dir/genai_config.json').writeAsStringSync(jsonEncode(config()));
+      final engine = OnnxEngine(
+        clientFactory: () => GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry),
+      );
+      final spec = InferenceModelSpec(
+        name: 'm',
+        modelSource: FileSource('$dir/genai_config.json'),
+        modelType: ModelType.general,
+        fileType: ModelFileType.onnx,
+      );
+      // The engine itself takes the folder on this host, not a test path.
+      expect(engine.canHandle(spec), isTrue);
+      final model = await engine.createModel(
+        spec,
+        RuntimeConfig(
+          maxTokens: 1024,
+          preferredBackend: PreferredBackend.cpu,
+          modelPath: '$dir/genai_config.json',
+          supportImage: true,
+          maxNumImages: 2,
+        ),
+      );
+      addTearDown(model.close);
+      final session = await model.openSession();
+      final png = Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, //
+      ]);
+      expect(
+        () => session.addQueryChunk(
+          Message.withImages(text: 'x', imageBytes: [png, png], isUser: true),
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => '${e.message}',
+            'message',
+            allOf(contains('one image'), contains('fixed batch of 1')),
+          ),
+        ),
+      );
+      // One image is taken.
+      await session.addQueryChunk(
+        Message.withImage(text: 'x', imageBytes: png, isUser: true),
+      );
     });
 
     test('the pixel input is the one genai_config.json names', () {

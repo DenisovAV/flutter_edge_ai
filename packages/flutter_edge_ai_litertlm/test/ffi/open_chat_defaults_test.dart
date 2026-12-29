@@ -15,6 +15,7 @@ class _Client extends LiteRtLmFfiClient {
   // createSession's conversations are fakes too.
   @override
   Future<LiteRtLmConversationHandle> createConversationHandle({
+    required MediaOrder multimodalOrder,
     String? systemMessage,
     String? toolsJson,
     String? messagesJson,

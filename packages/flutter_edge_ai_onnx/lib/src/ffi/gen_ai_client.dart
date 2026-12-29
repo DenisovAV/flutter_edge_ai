@@ -90,9 +90,13 @@ class GenAiTurn {
   /// raw-mode `transformToChatPrompt`).
   final String userContent;
 
-  /// System role content. Only sent (as a `system` message) on
-  /// [isFirstTurn] — later turns rely on the persistent generator's KV
-  /// cache to remember it, matching every other raw-mode engine's posture.
+  /// System role content. [GenAiFfiClient]'s worker puts it in a session's
+  /// context (as a `system` message) once, on the turn that starts the
+  /// session: [isFirstTurn], or the first of the session's turns to reach
+  /// the worker. Later turns rely on the persistent generator's KV cache,
+  /// and its history, to remember it, so `OnnxSession` sends it on every
+  /// turn to that client; any other client gets it on [isFirstTurn] only,
+  /// matching every other raw-mode engine's posture.
   final String? systemInstruction;
 
   /// True for the first turn of a session: destroys any live generator and
@@ -531,13 +535,17 @@ class GenAiFfiClient implements GenAiClient {
       }
       _streamSession.remove(msg.id);
       // The end first: a consumer reading it after the text's done finds it.
-      _turnReports.remove(msg.id)?.complete(msg.end, stats);
+      _turnReports
+          .remove(msg.id)
+          ?.complete(msg.end, stats: stats, imagesHeld: msg.imagesHeld);
       final controller = _activeStreams.remove(msg.id);
       unawaited(controller?.close());
       _streamDone.remove(msg.id)?.complete();
     } else if (msg is GenerateError) {
       _streamSession.remove(msg.id);
-      _turnReports.remove(msg.id)?.complete(msg.end ?? TurnEnd.closed);
+      _turnReports
+          .remove(msg.id)
+          ?.complete(msg.end ?? TurnEnd.closed, imagesHeld: msg.imagesHeld);
       final controller = _activeStreams.remove(msg.id);
       // A refused input — a prompt that did not fit, nothing of it kept — is
       // core's ContextLimitException, with end contextLimit; media ORT-GenAI
@@ -744,8 +752,16 @@ class GenAiFfiClient implements GenAiClient {
   /// turn puts its error on the text — [ContextLimitException] with end
   /// [TurnEnd.contextLimit] when the prompt did not fit, a [StateError] with
   /// end [TurnEnd.closed] otherwise. The metrics complete with the end: null
-  /// for a turn that failed, was stopped or never ran.
-  ({Stream<String> text, Future<TurnEnd> end, Future<TurnMetrics?> metrics})
+  /// for a turn that failed, was stopped or never ran. So does `imagesHeld`,
+  /// the images the session's history holds once the worker settled the
+  /// turn: null for a turn the worker never ran — never sent, a send that
+  /// threw, a [Close] that overtook it — or whose worker died.
+  ({
+    Stream<String> text,
+    Future<TurnEnd> end,
+    Future<TurnMetrics?> metrics,
+    Future<int?> imagesHeld,
+  })
   _startTurn(
     GenAiTurn turn, {
     String? guidance,
@@ -796,6 +812,7 @@ class GenAiFfiClient implements GenAiClient {
       text: controller.stream,
       end: report.end.future,
       metrics: report.metrics.future,
+      imagesHeld: report.imagesHeld.future,
     );
   }
 
@@ -804,11 +821,22 @@ class GenAiFfiClient implements GenAiClient {
   /// would build a generator (a whole KV cache) nothing would ever free.
   final Set<int> _released = {};
 
-  /// How many turns of each session are waiting on [_mutex], and the sessions
-  /// that had a stop filed meanwhile. The worker only knows turns that were
-  /// sent, so a stop for a waiting turn is kept here.
-  final Map<int?, int> _waiting = {};
-  final Set<int?> _stoppedWhileWaiting = {};
+  /// How many times the legacy session (null) was reset: a legacy turn still
+  /// waiting on [_mutex] from before a reset belongs to a closed session and
+  /// must not run, as a released session's (its id, null, is reused, so
+  /// [_released] cannot say).
+  int _legacyResets = 0;
+
+  /// The lane a turn of [session] waits in: the session, and for the legacy
+  /// one the reset it came after.
+  (int?, int) _lane(int? session) =>
+      (session, session == null ? _legacyResets : 0);
+
+  /// How many turns of each lane are waiting on [_mutex], and the lanes that
+  /// had a stop filed meanwhile. The worker only knows turns that were sent,
+  /// so a stop for a waiting turn is kept here.
+  final Map<(int?, int), int> _waiting = {};
+  final Set<(int?, int)> _stoppedWhileWaiting = {};
 
   Future<void> _runGenerateGuarded(
     StreamController<String> controller,
@@ -828,15 +856,16 @@ class GenAiFfiClient implements GenAiClient {
       return;
     }
     final session = turn.sessionId;
-    _waiting[session] = (_waiting[session] ?? 0) + 1;
+    final lane = _lane(session);
+    _waiting[lane] = (_waiting[lane] ?? 0) + 1;
     await _mutex.acquire();
-    final waiting = (_waiting[session] ?? 1) - 1;
+    final waiting = (_waiting[lane] ?? 1) - 1;
     if (waiting == 0) {
-      _waiting.remove(session);
+      _waiting.remove(lane);
     } else {
-      _waiting[session] = waiting;
+      _waiting[lane] = waiting;
     }
-    final stopped = _stoppedWhileWaiting.remove(session);
+    final stopped = _stoppedWhileWaiting.remove(lane);
     if (cancelled()) {
       // The consumer is gone: nobody is left to tell.
       _mutex.release();
@@ -855,10 +884,13 @@ class GenAiFfiClient implements GenAiClient {
       await controller.close();
       return;
     }
-    if (session != null && _released.contains(session)) {
+    if ((session != null && _released.contains(session)) ||
+        lane != _lane(session)) {
       _mutex.release();
       report.complete(TurnEnd.closed);
-      controller.addError(StateError('ONNX session $session was closed'));
+      controller.addError(
+        StateError('ONNX session ${session ?? '(createSession)'} was closed'),
+      );
       await controller.close();
       return;
     }
@@ -971,7 +1003,8 @@ class GenAiFfiClient implements GenAiClient {
 
   @override
   Future<void> stopGeneration({int? sessionId}) async {
-    if (_waiting.containsKey(sessionId)) _stoppedWhileWaiting.add(sessionId);
+    final lane = _lane(sessionId);
+    if (_waiting.containsKey(lane)) _stoppedWhileWaiting.add(lane);
     _commandPort?.send(StopSignal(sessionId));
   }
 
@@ -979,7 +1012,11 @@ class GenAiFfiClient implements GenAiClient {
   Future<void> resetSession({int? sessionId}) async {
     final commandPort = _commandPort;
     if (_closed || commandPort == null) return;
-    if (sessionId != null) _released.add(sessionId);
+    if (sessionId != null) {
+      _released.add(sessionId);
+    } else {
+      _legacyResets++;
+    }
     _stats.remove(sessionId);
     // A turn of this session still running must not write its stats back when
     // it ends: they would outlive the reset (and a new legacy session would
@@ -1177,8 +1214,17 @@ Future<int?> genAiContextTokens(GenAiClient client, {int? sessionId}) async =>
 /// under `images` and `audios`): the history a session replays
 /// (`OnnxSession`), and what a session rebuilt from its history holds. A
 /// client other than [GenAiFfiClient] takes none ([StateError]).
-/// [images] and [audios] are the turn's own, encoded.
-({Stream<String> text, Future<TurnEnd>? end, Future<TurnMetrics?>? metrics})
+/// [images] and [audios] are the turn's own, encoded. `imagesHeld` is the
+/// worker's report of the images the session's history holds after the
+/// turn, null when the worker never ran it (stopped while it waited, its
+/// session or the client closed first, or the worker died); a client other
+/// than [GenAiFfiClient] gives no report (null future).
+({
+  Stream<String> text,
+  Future<TurnEnd>? end,
+  Future<TurnMetrics?>? metrics,
+  Future<int?>? imagesHeld,
+})
 startGenAiTurn(
   GenAiClient client,
   GenAiTurn turn, {
@@ -1208,7 +1254,12 @@ startGenAiTurn(
       'GenAiFfiClient seeds a generator.',
     );
   }
-  return (text: client.generate(turn), end: null, metrics: null);
+  return (
+    text: client.generate(turn),
+    end: null,
+    metrics: null,
+    imagesHeld: null,
+  );
 }
 
 /// What a [GenAiFfiClient] reports about one turn: how it ended, and its
@@ -1224,10 +1275,16 @@ final class _TurnReport {
   final Completer<TurnEnd> end = Completer();
   final Completer<TurnMetrics?> metrics = Completer();
 
-  /// Completes both, once; [stats] is null for a turn that failed or never
-  /// ran, and not reported for one that was stopped.
-  void complete(TurnEnd how, [GenAiGenerationStats? stats]) {
+  /// The worker's count of the images the session's history holds after
+  /// the turn; null when the worker never ran it.
+  final Completer<int?> imagesHeld = Completer();
+
+  /// Completes all three, once; [stats] is null for a turn that failed or
+  /// never ran, and not reported for one that was stopped; [imagesHeld] is
+  /// null for a turn the worker never ran.
+  void complete(TurnEnd how, {GenAiGenerationStats? stats, int? imagesHeld}) {
     if (end.isCompleted) return;
+    this.imagesHeld.complete(imagesHeld);
     end.complete(how);
     metrics.complete(
       stats == null || how == TurnEnd.stopped
@@ -1962,7 +2019,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
     ffi.Pointer<OgaGenerator>? created;
     try {
       final media = images.isNotEmpty || audios.isNotEmpty;
-      if (turn.isFirstTurn) {
+      if (_turns.startsSession(session, isFirstTurn: turn.isFirstTurn)) {
         _dropGenerator(session);
         _turns.begin(
           session,
@@ -2611,6 +2668,9 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       oga.OgaDestroySequences(sequences);
     }
   }
+
+  @override
+  int imagesHeld({int? sessionId}) => _turns.imagesHeld(sessionId);
 
   @override
   int? contextTokens({int? sessionId}) {

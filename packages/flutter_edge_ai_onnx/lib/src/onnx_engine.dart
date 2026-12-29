@@ -20,7 +20,7 @@ import 'onnx_runtime_notes.dart';
 /// **macOS/Linux/Windows x64 + arm64/Android arm + iOS arm64 (hardened plan Phase 3,
 /// design §11 D2).** [createModel] productionizes the ORT-GenAI FFI path
 /// (`GenAiFfiClient` → `OnnxInferenceModel`/`OnnxSession`) — text, plus images
-/// and audio for a folder with a vision or speech encoder (`supportImage`,
+/// and audio for an LFM2-VL or Gemma 4 folder (audio: Gemma 4; `supportImage`,
 /// `supportAudio`),
 /// independent `openSession` sessions (one generator each, capped by
 /// `maxConcurrentSessions`), sampling as the caller sets it, else as the model's
@@ -264,7 +264,9 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       maxImages: config.maxNumImages ?? 1,
       oneImage:
           config.supportImage &&
-          onnxOneImageVisionEncoder(genAiConfig, modelDir),
+              onnxOneImageVisionEncoder(genAiConfig, modelDir)
+          ? OnnxOneImage.fixedBatch
+          : null,
     );
     for (final (taken, section, option, requested) in [
       (
@@ -300,20 +302,23 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       media: media,
     );
 
+    // ORT-GenAI 0.20.0 sets the providers of the decoder only: an encoder
+    // runs where its own section says, else as the decoder.
+    final visionBackend = media.image
+        ? onnxSectionBackend(genAiConfig, 'vision', activeBackend)
+        : null;
+    final oneImage =
+        media.oneImage ?? onnxGpuOneImage(genAiConfig, visionBackend);
     return createOnnxInferenceModel(
       media: (
         image: media.image,
         audio: media.audio,
         imageMissing: media.imageMissing,
         audioMissing: media.audioMissing,
-        maxImages: media.maxImages,
-        oneImage: media.oneImage,
+        maxImages: onnxMaxImages(media.maxImages, oneImage),
+        oneImage: oneImage,
         markers: media.markers,
-        // ORT-GenAI 0.20.0 sets the providers of the decoder only: an
-        // encoder runs where its own section says, else as the decoder.
-        visionBackend: media.image
-            ? onnxSectionBackend(genAiConfig, 'vision', activeBackend)
-            : null,
+        visionBackend: visionBackend,
         audioBackend: media.audio
             ? onnxSectionBackend(genAiConfig, 'speech', activeBackend)
             : null,

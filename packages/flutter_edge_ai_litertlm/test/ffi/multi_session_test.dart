@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter_edge_ai_litertlm/src/adapter/ffi_inference_model.dart';
 import 'package:litertlm_dart/internal_io.dart' hide ActivationDataType;
@@ -36,6 +37,19 @@ class _FakeConversationHandle implements ConversationHandle {
   /// here would hide exactly the defect this method was added to fix.
   @override
   Future<int?> tokenCount(String text) async => null;
+
+  @override
+  Stream<String> chat(
+    String text, {
+    List<Uint8List>? imageBytes,
+    Uint8List? audioBytes,
+    bool enableThinking = false,
+  }) async* {
+    sentTexts.add(text);
+    for (final c in _scriptedChunks) {
+      yield c;
+    }
+  }
 
   @override
   Stream<String> chatRawMessage(

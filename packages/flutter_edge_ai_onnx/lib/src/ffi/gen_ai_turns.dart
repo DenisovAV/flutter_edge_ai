@@ -328,6 +328,9 @@ final class SessionTurns {
   /// them. So is the generator of a turn that brought [media]: it was
   /// created for that turn, and the media its first inputs gave the model's
   /// state are not taken back by a rewind; the next turn creates another.
+  /// A text turn on a generator rebuilt from a history with media is not
+  /// [media], but that generator starts at 0 with the history, so
+  /// `emptyWithHistory` drops it.
   bool _rewind(
     GeneratorOps? generator,
     int? start,

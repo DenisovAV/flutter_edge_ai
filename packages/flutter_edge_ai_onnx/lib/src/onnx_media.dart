@@ -288,21 +288,25 @@ Error? onnxMessageRefusal(
   // A message that never reaches the prompt (`systemInfo`, `thinking`)
   // sends no image: nothing to count.
   if (!reachesPrompt) return null;
-  if (media.oneImage case final why? when imagesHeld + images.length > 1) {
+  final inContext = imagesHeld + images.length;
+  if (media.oneImage case final why? when inContext > 1) {
+    const another =
+        'Start a new chat or session, or call clearHistory(), for another '
+        'image';
     return UnsupportedError(switch (why) {
       OnnxOneImage.fixedBatch =>
         "This ONNX GenAI model's vision encoder takes one image per prompt "
             '(its pixel input has a fixed batch of 1), and every turn with '
             'media replays the whole conversation, so the context holds one '
-            'image at a time, and it holds one now. Start a new chat or '
-            'session for another image.',
+            'image at a time; with this message it would hold $inContext. '
+            '$another.',
       OnnxOneImage.gemma4Gpu =>
         "This Gemma 4 ONNX GenAI model's vision encoder runs on the GPU, "
             'where with ORT-GenAI 0.20.0 a second image in a prompt fails in '
             'the encoder (Reshape_node_1734), and every turn with media '
             'replays the whole conversation, so the context holds one image '
-            'at a time, and it holds one now. Start a new chat or session '
-            'for another image, or load a CPU export of the model on the CPU '
+            'at a time; with this message it would hold $inContext. '
+            '$another, or load a CPU export of the model on the CPU '
             '(preferredBackend: PreferredBackend.cpu), where the vision '
             'encoder runs on the CPU.',
     });

@@ -244,7 +244,8 @@ await chat.addQuery(
   the GPU refuses an image while its context holds one, with an
   `UnsupportedError` before it reaches ORT, whatever `maxNumImages` says.
   For several images load a CPU export on the CPU (`preferredBackend:
-  PreferredBackend.cpu`; a folder whose vision encoder runs on the CPU):
+  PreferredBackend.cpu`, since an unset load tries WebGPU first on macOS; a
+  folder whose vision encoder runs on the CPU):
   `Q4_K_M/default` answered two images in one message and one on a later
   turn. SmolVLM2's
   WebGPU export takes two images.

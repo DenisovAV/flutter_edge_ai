@@ -421,6 +421,14 @@ void main() {
       expect(turns.imagesHeld(1), 1);
     });
 
+    test("a session holds its own images, not another's", () {
+      imageTurn(1);
+      settle(AfterTurn.keep);
+      turns.begin(2);
+      expect(turns.imagesHeld(1), 1);
+      expect(turns.imagesHeld(2), 0);
+    });
+
     test('a forgotten session holds none', () {
       imageTurn(1);
       settle(AfterTurn.keep);

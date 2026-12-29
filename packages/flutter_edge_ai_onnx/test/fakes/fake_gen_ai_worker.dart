@@ -63,6 +63,8 @@
 //   sent FIRST, echoing what the worker received on [GenAiTurn.isFirstTurn]
 //   — lets a test assert the client-observable effect of `resetSession()`
 //   without reaching into worker-private state.
+// - `echoSystem`: when true, a marker chunk `[system=<instruction>]` is sent
+//   first: the [GenAiTurn.systemInstruction] the worker received.
 // - `echoSeed`: when true, a marker chunk `[seed=<json>]` is sent first: the
 //   history the turn's fresh generator was seeded with (null when none).
 // - `echoSession`: when true, a marker chunk `[session=<id> turn=<n>]` is sent
@@ -409,6 +411,10 @@ class _ScriptedEngine implements GenAiWorkerEngine {
       emit('[isFirstTurn=${turn.isFirstTurn}]');
       generated++;
     }
+    if (script?['echoSystem'] == true) {
+      emit('[system=${turn.systemInstruction}]');
+      generated++;
+    }
     if (script?['echoSeed'] == true) {
       emit('[seed=${jsonEncode(_seedTags(seedHistory))}]');
       generated++;
@@ -473,7 +479,11 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     final ran = _ran.remove(sessionId) ?? false;
     final emitted = _emitted.remove(sessionId) ?? 0;
     final turns = _turns[sessionId];
-    // As the real engine: a stop that streamed no text is rewound.
+    // As the real engine: a stop that streamed no text is rewound. Unlike
+    // it, a stop with text is always kept here: the real engine rewinds one
+    // when no end-of-turn token is known yet (`SessionTurns`, held in
+    // gen_ai_turns_test.dart), and a model that cannot rewind rebuilds from
+    // its history, which this fake does not model either.
     final rewound =
         how == AfterTurn.rewind ||
         (how == AfterTurn.keepStopped && emitted == 0);

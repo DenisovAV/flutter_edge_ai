@@ -131,7 +131,7 @@ class GenerateDone {
     this.promptTokens,
     this.generatedTokens,
     this.decodeMs, {
-    this.imagesHeld,
+    required this.imagesHeld,
   });
   final int id;
 
@@ -146,7 +146,8 @@ class GenerateDone {
 
   /// The images the session's history holds once the turn is settled: what
   /// the next media turn or rebuild hands the processor besides its own.
-  final int? imagesHeld;
+  /// It means nothing for a turn a [Close] ended (not settled).
+  final int imagesHeld;
 }
 
 /// Worker → main: [id]'s generation failed.

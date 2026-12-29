@@ -750,7 +750,8 @@ class GenAiFfiClient implements GenAiClient {
   /// end [TurnEnd.closed] otherwise. The metrics complete with the end: null
   /// for a turn that failed, was stopped or never ran. So does `imagesHeld`,
   /// the images the session's history holds once the worker settled the
-  /// turn: null for a turn that was never sent (or whose worker died).
+  /// turn: null for a turn the worker never ran — never sent, a send that
+  /// threw, a [Close] that overtook it — or whose worker died.
   ({
     Stream<String> text,
     Future<TurnEnd> end,

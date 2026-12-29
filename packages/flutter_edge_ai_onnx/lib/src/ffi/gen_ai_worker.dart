@@ -104,9 +104,10 @@ abstract interface class GenAiWorkerEngine {
   /// it from the conversation's text.
   int? contextTokens({int? sessionId});
 
-  /// The images [sessionId]'s history holds once its last turn is settled
-  /// (`SessionTurns.imagesHeld`): the session's count of images in its
-  /// context, reported with every turn's reply.
+  /// The images [sessionId]'s history holds (`SessionTurns.imagesHeld`): the
+  /// session's count of images in its context, read right after a turn is
+  /// settled and reported with its reply. A turn a pending close ends is not
+  /// settled, and the count then means nothing.
   int imagesHeld({int? sessionId});
 
   /// The model's LoRA adapter calls. The loop decides, through
@@ -459,8 +460,9 @@ Future<void> _serve(
       // sent, so no stop or other request lands in between.
       int held() => engine.imagesHeld(sessionId: turn.sessionId);
 
+      final GenAiTurnResult result;
       try {
-        final GenAiTurnResult(:stats, :end) = await engine.generate(
+        result = await engine.generate(
           turn,
           guidance: guidance,
           adapter: adapters.nameFor(turn.sessionId),
@@ -469,17 +471,6 @@ Future<void> _serve(
           audios: audios,
           emit: (piece) => replyTo.send(Chunk(id, piece)),
           stopRequested: stopRequested,
-        );
-        settle(end);
-        replyTo.send(
-          GenerateDone(
-            id,
-            end == TurnEnd.stopped && closeRequested() ? TurnEnd.closed : end,
-            stats.promptTokens,
-            stats.generatedTokens,
-            stats.decodeMs,
-            imagesHeld: held(),
-          ),
         );
       } on GenAiContextFullException catch (e) {
         settle(TurnEnd.contextLimit, refused: true);
@@ -491,16 +482,34 @@ Future<void> _serve(
             imagesHeld: held(),
           ),
         );
+        return;
       } on GenAiMediaRefusedException catch (e) {
         settle(null, refused: true);
         replyTo.send(
           GenerateError(id, e.message, badMedia: true, imagesHeld: held()),
         );
+        return;
       } catch (e, st) {
         edgeAiLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
         settle(null);
         replyTo.send(GenerateError(id, '$e', imagesHeld: held()));
+        return;
       }
+      // Outside the try: the turn is settled once, whatever the count read
+      // after it does.
+      final GenAiTurnResult(:stats, :end) = result;
+      settle(end);
+      final heldNow = held();
+      replyTo.send(
+        GenerateDone(
+          id,
+          end == TurnEnd.stopped && closeRequested() ? TurnEnd.closed : end,
+          stats.promptTokens,
+          stats.generatedTokens,
+          stats.decodeMs,
+          imagesHeld: heldNow,
+        ),
+      );
     case CountTokensRequest(:final id, :final text):
       try {
         replyTo.send(CountTokensReply(id, engine.countTokens(text), null));

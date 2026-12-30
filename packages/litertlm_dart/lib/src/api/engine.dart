@@ -1584,19 +1584,26 @@ final class Engine {
   }
 
   /// The exact log-probability of each of [targets] as a continuation of
-  /// [prompt], scored in one session with a rewind between targets. [cancel]
-  /// stops it between targets with [ScoringCancelledException].
+  /// [prompt], scored in one session with a rewind between targets, or, with
+  /// [sessionPerTarget], each in a fresh session of its own with the prompt
+  /// prefilled in each and no rewind: for a model whose state a rewind does
+  /// not restore (the short convolutions of LFM2, the recurrent state of
+  /// Qwen 3.5). [cancel] stops it between targets with
+  /// [ScoringCancelledException].
   ///
   /// On an engine whose text model runs on the NPU it is an
   /// [UnsupportedError]: the NPU executor rolls back one token, not a
-  /// target. Whether a rewind on this LiteRT-LM build scores a target as a
-  /// fresh session would (LiteRT-LM #3561) is for the caller to check before
-  /// trusting the scores, once per model: a fixed pair must score
-  /// differently, and repeats must be bit-identical.
+  /// target. Without [sessionPerTarget] it is an [UnsupportedError] too on a
+  /// model whose file declares linear attention state: a rewind there moves
+  /// the step back but not that state. Whether a rewind on this LiteRT-LM
+  /// build scores a target as a fresh session would (LiteRT-LM #3561) is for
+  /// the caller to check before trusting the scores, once per model: a fixed
+  /// pair must score differently, and repeats must be bit-identical.
   Future<ScoringRun> scoreTargets(
     String prompt,
     List<String> targets, {
     CancelSignal? cancel,
+    bool sessionPerTarget = false,
   }) {
     if (_closed) throw StateError('The engine is closed.');
     if (backend is NpuBackend) {
@@ -1605,7 +1612,20 @@ final class Engine {
         'token, not a target. Load the generic bundle on the CPU or the GPU.',
       );
     }
-    return _client.scoreTargets(prompt, targets, cancelSignal: cancel);
+    if (!sessionPerTarget && _linearAttentionState == true) {
+      throw UnsupportedError(
+        'Option scoring with a rewind between targets does not run on this '
+        'model: it keeps linear attention state, which a rewind does not '
+        'restore. Score each target in a session of its own '
+        '(sessionPerTarget: true).',
+      );
+    }
+    return _client.scoreTargets(
+      prompt,
+      targets,
+      cancelSignal: cancel,
+      sessionPerTarget: sessionPerTarget,
+    );
   }
 
   /// Closes every conversation and deletes the engine. Waits for a

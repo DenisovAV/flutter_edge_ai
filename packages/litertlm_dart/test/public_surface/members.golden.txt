@@ -211,7 +211,7 @@ final class Engine
   method Future<Conversation> createConversation([ConversationConfig? config])
   method Future<Session> createSession([SessionConfig? config])
   method Future<String> detokenize(List<int> ids)
-  method Future<ScoringRun> scoreTargets(String prompt, List<String> targets, {CancelSignal? cancel})
+  method Future<ScoringRun> scoreTargets(String prompt, List<String> targets, {CancelSignal? cancel, bool sessionPerTarget = false})
   method Future<List<int>> tokenize(String text)
 
 final class EngineConfig

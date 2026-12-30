@@ -6264,7 +6264,9 @@ class LiteRtLmFfiClient {
   final Set<Pointer<Int32>> _scoringStops = {};
 
   /// Scores [targets] as the model's continuation of [prompt] in one fresh
-  /// session without a prompt template (`OptionScorer.score`). On a spawned
+  /// session without a prompt template, rewound between targets, or with
+  /// [sessionPerTarget] in a fresh session per target with no rewind
+  /// (`OptionScorer.score`). On a spawned
   /// isolate, under [_nativeMutex], so it runs between turns of any
   /// conversation on this engine; [shutdown] waits for it.
   ///
@@ -6279,6 +6281,7 @@ class LiteRtLmFfiClient {
     List<String> targets, {
     CancelSignal? cancelSignal,
     ScoringStops? stops,
+    bool sessionPerTarget = false,
   }) {
     final run = _guardCreate(
       () => _protectNativeMutex(() async {
@@ -6312,6 +6315,7 @@ class LiteRtLmFfiClient {
             targets: targets,
             stopFlagAddr: stop.address,
             library: _library,
+            sessionPerTarget: sessionPerTarget,
           );
         } on ScoringCancelledException {
           if (cancelSignal?.isCancelled ?? false) rethrow;

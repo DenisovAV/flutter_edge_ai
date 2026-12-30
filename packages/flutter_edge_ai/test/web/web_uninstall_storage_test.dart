@@ -2303,8 +2303,19 @@ void main() {
 
       await restart(WebStorageMode.streaming);
       await _opfsRemove(name.toJS).toDart;
-      await installedAgainFrom(name, url, other, 5);
+      // A signed URL: the message shows it without its query.
+      await installedAgainFrom(name, url, '$other?sig=secret', 5);
       await expectLater(restoredPath(), refusedFor(name, url, other));
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            isNot(contains('secret')),
+          ),
+        ),
+      );
       expect(_fetchCount(url.toJS), 1);
       expect(_fetchCount(other.toJS), 0);
       expect(await _inOpfs(name), isFalse);

@@ -864,11 +864,24 @@ bool webRecordIsOf(ModelInfo record, String url) => switch (record.source) {
   _ => false,
 };
 
-/// What [record] was installed from, for a message.
+/// What [record] was installed from, for a message ([webUrlForMessage]).
 String webRecordSourceOf(ModelInfo record) => switch (record.source) {
-  NetworkSource(:final url) => url,
-  final other => '$other',
+  NetworkSource(:final url) => webUrlForMessage(url),
+  final other => '${other.runtimeType}',
 };
+
+/// [url] as a message may show it: without its user info, query and
+/// fragment, which can carry a credential or a signature.
+String webUrlForMessage(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || !uri.hasScheme) return '(a URL that does not parse)';
+  return Uri(
+    scheme: uri.scheme,
+    host: uri.host,
+    port: uri.hasPort ? uri.port : null,
+    path: uri.path,
+  ).toString();
+}
 
 /// Undoes a store at [location] for [filename] whose record could not be
 /// written: the URL the download registered goes, and the OPFS file it

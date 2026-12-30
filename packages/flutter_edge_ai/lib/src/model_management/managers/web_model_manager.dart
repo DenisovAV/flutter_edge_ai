@@ -1088,7 +1088,8 @@ class WebModelManager extends ModelFileManager
     if (!webRecordIsOf(record, source.url)) {
       throw StateError(
         '$filename is installed from ${webRecordSourceOf(record)}, not '
-        '${source.url}; nothing was downloaded. Install the model again.',
+        '${webUrlForMessage(source.url)}; nothing was downloaded. Install '
+        'the model again.',
       );
     }
     if (recorded != location) {

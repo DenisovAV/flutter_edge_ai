@@ -16,6 +16,7 @@ abstract base class OptionScorer
   method Future<String> renderUserMessage(String content) abstract
   method Future<OptionScoringRun> score(String prompt, List<String> targets, {CancelToken? cancelToken}) abstract
   method Future<List<int>> tokenize(String text) abstract
+  method Future<void> useSessionPerTarget()
 
 final class OptionScoringRun
   constructor OptionScoringRun({required List<List<double>> tokenScores, required Duration prefillTime, required Duration scoreTime})

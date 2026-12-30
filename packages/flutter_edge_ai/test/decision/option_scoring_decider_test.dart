@@ -143,6 +143,13 @@ final class _Scorer extends OptionScorer {
   int renderCalls = 0;
   int prepareCalls = 0;
 
+  /// The calls that set how the scorer scores, in order: `useSessionPerTarget`
+  /// and `prepare`.
+  final calls = <String>[];
+
+  /// When set, `useSessionPerTarget` is OptionScorer's default.
+  bool inheritsSessionPerTarget = false;
+
   /// When set, `prepare` waits for it, then fails if the scorer was closed.
   Completer<void>? prepareGate;
 
@@ -188,7 +195,15 @@ final class _Scorer extends OptionScorer {
   }
 
   @override
+  Future<void> useSessionPerTarget() async {
+    if (inheritsSessionPerTarget) return super.useSessionPerTarget();
+    _open();
+    calls.add('useSessionPerTarget');
+  }
+
+  @override
   Future<void> prepare(List<String> targets) async {
+    calls.add('prepare');
     prepareCalls++;
     prepared = targets;
     if (prepareGate case final gate?) {
@@ -418,10 +433,6 @@ void main() {
         'contract_version',
       ),
       'an unknown key': ((p) => p['extra'] = 1, 'unknown [extra]'),
-      'options scored with an Engine each': (
-        (p) => p['method'] = 'fresh_engine',
-        'an Engine per option (method fresh_engine',
-      ),
       'a method litetune does not write': (
         (p) => p['method'] = 'batch',
         'method "batch"',
@@ -560,6 +571,24 @@ void main() {
       );
       expect(section.listed.map((o) => o.id), _emotionIds);
       expect(section.temperature, payload['temperature']);
+      expect(section.sessionPerOption, isFalse);
+    });
+
+    test('a section without a method was scored by rewinding', () {
+      expect(
+        DecisionSection.parse(jsonEncode(payload)).sessionPerOption,
+        isFalse,
+      );
+    });
+
+    test('a fresh_engine section reads as scored with a session per '
+        'option', () {
+      final section = DecisionSection.parse(
+        jsonEncode(changed((p) => p['method'] = 'fresh_engine')),
+      );
+      expect(section.sessionPerOption, isTrue);
+      expect(section.listed.map((o) => o.id), _emotionIds);
+      expect(section.temperature, payload['temperature']);
     });
 
     test('a decider is created on litetune 0.6.0\'s section', () async {
@@ -576,11 +605,54 @@ void main() {
       await decider.close();
     });
 
-    test('a fresh_engine section is refused by name', () async {
+    for (final (name, edit) in [
+      ('litetune 0.5.x\'s section, without a method', (_) {}),
+      ('a rewind section', (p) => p['method'] = 'rewind'),
+    ]) {
+      test('$name scores without a session per target', () async {
+        final scorer = _emotionScorer();
+        final decider = await _Model(jsonEncode(changed(edit)), scorer)
+            .createDecider(
+              question: payload['question'] as String,
+              options: _optionsOf(payload),
+              calibration: const InferenceDeciderCalibration.fromModel(),
+            );
+        expect(scorer.calls, ['prepare']);
+        await decider.close();
+      });
+    }
+
+    test('a fresh_engine section asks the scorer for a session per target '
+        'before it prepares, and decides with it', () async {
+      final scorer = _emotionScorer();
+      final decider =
+          await _Model(
+            jsonEncode(changed((p) => p['method'] = 'fresh_engine')),
+            scorer,
+          ).createDecider(
+            question: payload['question'] as String,
+            options: _optionsOf(payload),
+            calibration: const InferenceDeciderCalibration.fromModel(),
+          );
+      expect(scorer.calls, ['useSessionPerTarget', 'prepare']);
+      expect(scorer.prepared, _emotionTargets);
+      final answer = await decider.choose(
+        DeciderInput(EmbeddingInput.text('I feel fine.')),
+      );
+      expect(scorer.scoreCalls, 1);
+      expect(scorer.lastTargets, _emotionTargets);
+      expect(answer.probabilities!.keys, _emotionIds);
+      expect(scorer.calls, ['useSessionPerTarget', 'prepare']);
+      await decider.close();
+    });
+
+    test('a fresh_engine section on an engine that only rewinds is refused '
+        'by OptionScorer\'s default, and the scorer is closed', () async {
+      final scorer = _emotionScorer()..inheritsSessionPerTarget = true;
       await expectLater(
         _Model(
           jsonEncode(changed((p) => p['method'] = 'fresh_engine')),
-          _emotionScorer(),
+          scorer,
         ).createDecider(
           question: payload['question'] as String,
           options: _optionsOf(payload),
@@ -590,10 +662,15 @@ void main() {
           isA<DeciderUnsupportedException>().having(
             (e) => e.message,
             'message',
-            contains('an Engine per option (method fresh_engine'),
+            allOf(
+              contains('scores options by rewinding one session'),
+              contains('fresh_engine'),
+            ),
           ),
         ),
       );
+      expect(scorer.calls, isEmpty);
+      expect(scorer.closed, isTrue);
     });
 
     test('an engine that reads a decision but does not override '

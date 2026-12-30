@@ -210,6 +210,9 @@ silently do the other thing.
         in a release (else switch to the release), or the named version is
         PyPI's latest; a moved version or a pin switch had the documented
         prepare/tune/convert/verify/bundle commands checked against it first
+[ ] 12f SECURITY.md still true for this release (Step 12f): private
+        vulnerability reporting enabled; every statement checked against the
+        release, not the last one
 [ ] 12c after merge: firebase-hosting-merge run == success (not just triggered)
 ```
 
@@ -1205,6 +1208,33 @@ options against that exact release. The HTTP check must succeed, and at least
 one current README/docs fine-tuning entry must link directly to
 [litetune.dev](https://litetune.dev) as the easy fine-tuning source. The GitHub
 repository may be a secondary source link.
+
+### 12f. Check SECURITY.md against the release
+
+`SECURITY.md` at the root is what a reporter reads first. A wrong sentence
+there sends a report to a closed door or promises a check the code does not
+make. On every release:
+
+```bash
+gh api repos/DenisovAV/flutter_edge_ai/private-vulnerability-reporting   # must say {"enabled":true}
+```
+
+- **Supported versions.** "Every package in `packages/` is published": a new
+  package in this release is published in it, or the sentence changes. The
+  `flutter_gemma*` paragraph still matches pub.dev (discontinued, last 1.11.4).
+- **In scope.** A new native download (hook, source, vendor) is checked against
+  a SHA-256 pinned in the package, or the sentence changes. A new model format,
+  agent skill type or token is in the list.
+- **Out of scope.** A new engine or store dependency (a runtime we wrap) is named.
+- **Advice.** "An install checks a file's size, not its hash" and "MCP tools go
+  through `permissionHook`, which denies by default" still describe the code;
+  if a hash check or an approval hook for the other skill types lands, the
+  advice changes in the same PR.
+- No signed releases, audits, bug bounty, certificates or e-mail address: none
+  exist.
+
+A vulnerability found while checking goes to the maintainer privately, never
+into SECURITY.md, a PR, a commit or an issue.
 
 ### 12c. Deploy — it's automatic on merge to main
 

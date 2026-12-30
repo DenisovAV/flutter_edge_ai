@@ -36,8 +36,8 @@ Please include:
 - When the fix is released, we publish a GitHub Security Advisory and credit
   you, unless you prefer not to be named.
 
-Please keep the details private until the fix is released. If there is no
-fix 90 days after your report, you may publish them.
+Please keep the details private until the fix is released. If the fix is not
+released 90 days after your report, you may publish them.
 
 ## In scope
 
@@ -77,5 +77,6 @@ fix 90 days after your report, you may publish them.
 - Ask the user before an agent skill sends a message, shares data, spends money
   or changes anything. MCP tools go through `permissionHook`, which denies by
   default; a tool marked `alwaysAllow` skips it. For JavaScript skills,
-  `schedule_notification` and intents you add, add the check in your app. Load
+  `schedule_notification`, intents you add or override, and
+  `create_calendar_event` on desktop and web, add the check in your app. Load
   JavaScript skills only from sources you trust.

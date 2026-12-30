@@ -2,7 +2,9 @@
 ///
 /// Provides type-safe wrappers for Cache API operations using dart:js_interop.
 /// Operations go through cache_api.js to ensure proper error handling, except
-/// [WebCacheInterop.put], which streams a body into the Cache API itself.
+/// [WebCacheInterop.put], which streams a body into the Cache API itself, and
+/// [WebCacheInterop.getBlobUrl], which hands out the cached body itself
+/// rather than a copy of it.
 library;
 
 import 'dart:js_interop';
@@ -62,6 +64,19 @@ class WebModelBody {
 @JS('Blob')
 extension type _Blob._(JSObject _) implements JSObject {
   external factory _Blob(JSArray<JSAny> parts, JSAny? options);
+  external _ReadableStream stream();
+}
+
+extension type _ReadableStream._(JSObject _) implements JSObject {
+  external _StreamReader getReader();
+}
+
+extension type _StreamReader._(JSObject _) implements JSObject {
+  external JSPromise<_ReadResult> read();
+}
+
+extension type _ReadResult._(JSObject _) implements JSObject {
+  external bool get done;
 }
 
 @JS('caches')
@@ -86,12 +101,6 @@ extension type _Response._(JSObject _) implements JSObject {
 /// External JS functions for Cache API
 @JS('cacheHas')
 external JSPromise<JSBoolean> _cacheHasJS(JSString cacheName, JSString url);
-
-@JS('cacheGetBlobUrl')
-external JSPromise<JSString?> _cacheGetBlobUrlJS(
-  JSString cacheName,
-  JSString url,
-);
 
 @JS('cacheDelete')
 external JSPromise<JSBoolean> _cacheDeleteJS(JSString cacheName, JSString url);
@@ -153,13 +162,47 @@ class WebCacheInterop {
     }
   }
 
-  /// Get blob URL from cache
+  /// A `blob:` URL of [url]'s cached body, or null when the cache has no
+  /// entry for it or the entry cannot be read.
+  ///
+  /// The URL is the entry's own body (`Response.blob()`), never a copy made
+  /// here. In Chrome 159 that body is a reference to the cache entry on disk
+  /// (`chrome://blob-internals` lists it as a "readable data handle"), so it
+  /// takes no blob memory (Firefox and Safari not measured). The old path, `cache_api.js`'s `cacheGetBlobUrl`
+  /// copying the body into a new `Blob`, needed the whole model in Chrome's
+  /// blob memory, which until Chrome has computed its storage limits,
+  /// shortly after start, is 500 MiB with no disk (Chrome 159): a 523 MB
+  /// model opened right after a cold start, on a page that already held
+  /// about 2 MiB of other blobs, was refused (`ERR_OUT_OF_MEMORY`) and its
+  /// first read failed with "TypeError: Failed to fetch". Read here rather
+  /// than through `cache_api.js`, so an app's older copy of that file still
+  /// gets this.
+  ///
+  /// The body is read to its end before the URL is handed out, as the old
+  /// copy did: Chrome checks an entry's checksum only on a read that reaches
+  /// its end, and drops the entry when it fails. A damaged entry is then
+  /// null here, with a warning in every build, instead of failing inside the
+  /// engine's load with "TypeError: network error" (measured, Chrome 159, 16
+  /// bytes flipped in a 523 MB entry); an install, and the load of an
+  /// installed model after a reload, then download it again. The read keeps
+  /// no copy of the body (Chrome 159, a 2 GiB entry: 120-190 MiB more at
+  /// its peak).
   Future<String?> getBlobUrl(String cacheName, String url) async {
     try {
-      final result = await _cacheGetBlobUrlJS(cacheName.toJS, url.toJS).toDart;
-      return result?.toDart;
+      final cache = await _caches.open(cacheName.toJS).toDart;
+      final response = await cache.match(url.toJS).toDart;
+      if (response == null) return null;
+      final blob = await (response as _Response).blob().toDart;
+      final reader = blob.stream().getReader();
+      while (!(await reader.read().toDart).done) {}
+      return _createObjectUrlJs(blob).toDart;
     } catch (e) {
-      edgeAiLog('[WebCacheInterop] ❌ getBlobUrl failed for $url: $e');
+      // Release builds too: the caller drops the entry's record and the
+      // model is downloaded again, which the app would otherwise not see.
+      warnInRelease(
+        'the cached copy of $url could not be read ($e); it is treated as '
+        'not cached.',
+      );
       return null;
     }
   }
@@ -267,6 +310,16 @@ class WebCacheInterop {
   }
 
   /// Reads [body] to its end into a `Blob` and returns a blob URL for it.
+  ///
+  /// How `WebStorageMode.none` registers a download, which that mode makes on
+  /// every load without looking up the Cache API. A `Blob` built from a
+  /// stream is not held to the 500 MiB that Chrome allows a `Blob` built from
+  /// bytes until it has computed its storage limits ([getBlobUrl]): in
+  /// Chrome 159, `BlobBuilderFromStream::Start` waits for those limits first
+  /// and writes large bodies to disk. Measured on a cold Chrome 159 with a
+  /// 523 MB body and 2 MiB of other blobs: 6 of 6 loads. Building it from the
+  /// body's bytes instead (`arrayBuffer()`, then `new Blob`) would bring the
+  /// limit back.
   Future<String> createBlobUrl(WebModelBody body) async {
     try {
       final blob = await _Response(body.body, null).blob().toDart;

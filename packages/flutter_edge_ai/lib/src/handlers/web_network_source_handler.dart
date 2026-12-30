@@ -85,9 +85,7 @@ class WebNetworkSourceHandler implements SourceHandler {
     }
 
     // Get token: prefer from source, fallback to constructor
-    final token =
-        source.authToken ??
-        (_isHuggingFaceUrl(source.url) ? huggingFaceToken : null);
+    final token = webDownloadToken(source, huggingFaceToken);
 
     WebLockHold? hold;
     try {
@@ -127,6 +125,16 @@ class WebNetworkSourceHandler implements SourceHandler {
         yield progress;
       }
 
+      // An OPFS file's size, which a later load checks it against
+      // (opfsFileIsWhole); not known (-1) for a Cache API entry. A file
+      // whose size cannot be read gets no record, and goes with its URL.
+      final int sizeBytes;
+      try {
+        sizeBytes = await webRecordSizeOf(location);
+      } catch (e, stack) {
+        await dropUnrecordedWebBytes(filename, location, e, stack);
+      }
+
       // Save metadata to repository
       // Repository type is selected by ServiceRegistry based on enableCache:
       // - enableCache=true: SharedPreferencesModelRepository (persistent)
@@ -135,7 +143,7 @@ class WebNetworkSourceHandler implements SourceHandler {
         id: filename,
         source: source,
         installedAt: DateTime.now(),
-        sizeBytes: -1, // Web doesn't track size (blob URL)
+        sizeBytes: sizeBytes,
         type: modelType,
         hasLoraWeights: false,
         webLocation: location,
@@ -174,10 +182,13 @@ class WebNetworkSourceHandler implements SourceHandler {
     // Web doesn't support resume (downloads are fast with caching)
     return false;
   }
-
-  /// Checks if URL is a HuggingFace URL that may require authentication
-  bool _isHuggingFaceUrl(String url) {
-    final uri = Uri.parse(url);
-    return uri.host.contains('huggingface.co');
-  }
 }
+
+/// The token a web download of [source] sends: the source's own, else
+/// [huggingFaceToken] for a Hugging Face URL. Shared by the install and by
+/// the restore of a model whose bytes are gone (`WebModelManager`).
+String? webDownloadToken(NetworkSource source, String? huggingFaceToken) =>
+    source.authToken ??
+    (Uri.parse(source.url).host.contains('huggingface.co')
+        ? huggingFaceToken
+        : null);

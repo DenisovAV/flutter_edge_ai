@@ -1,4 +1,6 @@
 ## 2.9.7
+- A Cache API web model near 500 MiB or larger loads right after Chrome starts.
+- `WebStorageMode.none` downloads a network model on every load, never an older cached copy.
 - A chat reads tool calls from a `RawSdkResponseSession` whenever the engine renders the tools.
 - `InferenceChat.clearHistory` on a closed chat throws `StateError` and leaves no session open.
 - DeepSeek tool calls with arguments in a code fence run the function the model called (#1066).

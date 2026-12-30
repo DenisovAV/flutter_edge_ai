@@ -143,9 +143,18 @@ class WebDownloadService implements DownloadService {
     // Normalize URL for cache lookup
     final normalizedUrl = UrlUtils.normalizeUrl(url);
 
-    // Check cache first (works for both public and private models)
-    final cachedBlobUrl = await cacheService.getCachedBlobUrl(normalizedUrl);
+    // Check cache first (works for both public and private models). In
+    // `WebStorageMode.none` a model is downloaded on every load, as that mode
+    // promises, even when an earlier cacheApi install left an entry.
+    final cachedBlobUrl = cacheService.enableCache
+        ? await cacheService.getCachedBlobUrl(normalizedUrl)
+        : null;
     if (cachedBlobUrl != null) {
+      // Reading a large entry takes seconds: a cancel during it is a cancel.
+      if (cancelToken?.isCancelled ?? false) {
+        _blobUrlManager.cleanupByUrl(cachedBlobUrl);
+        cancelToken!.throwIfCancelled();
+      }
       edgeAiLog('✅ Model found in cache (skipping download): $url');
 
       // Register cached blob URL
@@ -325,6 +334,7 @@ class WebDownloadService implements DownloadService {
           );
         },
         targetPath: targetPath,
+        lookUp: false,
       );
       await _unregisterIfCancelled(targetPath, previousUrl, cancelToken);
 
@@ -383,6 +393,7 @@ class WebDownloadService implements DownloadService {
           );
         },
         targetPath: targetPath,
+        lookUp: false,
       );
       await _unregisterIfCancelled(targetPath, previousUrl, cancelToken);
 

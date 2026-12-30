@@ -115,7 +115,7 @@ class WebModelSourceResolver {
         'No active inference model set. Use FlutterEdgeAi.installModel() first.',
       );
     }
-    final paths = await _modelManager.getModelFilePaths(active);
+    final paths = await _modelManager.loadModelFilePaths(active);
     if (paths == null || paths.isEmpty) {
       throw StateError('Model file paths not found for active model.');
     }

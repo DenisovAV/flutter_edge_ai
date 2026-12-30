@@ -22,6 +22,7 @@ import 'package:flutter_edge_ai/src/model_management/image_gen_slot.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
     show refuseForeignRecords;
 import 'package:flutter_edge_ai/src/model_management/installation_files.dart';
+import 'package:flutter_edge_ai/src/model_management/load_file_paths.dart';
 import 'package:flutter_edge_ai/src/model_management/model_specs.dart';
 import 'package:flutter_edge_ai/src/registry/provider_selection.dart'
     show PinnedInstallation, noteLoadedBy, pinForLoad, selectProvider;
@@ -101,7 +102,7 @@ Future<ImageGenerator> obtainActiveImageGenerator(
     );
   }
   final provider = await imageGeneratorProviderFor(active, forLoad: true);
-  final byKey = await manager.getModelFilePaths(active);
+  final byKey = await modelFilePathsForLoad(manager, active);
   final paths = <String, String>{};
   for (final file in active.files) {
     final path = byKey?[file.prefsKey];

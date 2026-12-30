@@ -46,6 +46,7 @@ class WebCacheService {
     required Future<WebModelBody> Function(void Function(double) onProgress)
     loader,
     required String targetPath,
+    bool lookUp = true,
   }) {
     throw UnsupportedError('WebCacheService is only available on web platform');
   }

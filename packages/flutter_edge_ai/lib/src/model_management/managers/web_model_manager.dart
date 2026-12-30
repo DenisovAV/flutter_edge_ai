@@ -12,13 +12,17 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai/src/di/service_registry.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_file_system_service.dart';
 import 'package:flutter_edge_ai/src/infrastructure/web_download_service.dart';
+import 'package:flutter_edge_ai/src/handlers/web_network_source_handler.dart'
+    show webDownloadToken;
 import 'package:flutter_edge_ai/src/model_management/constants/preferences_keys.dart';
+import 'package:flutter_edge_ai/src/model_management/load_file_paths.dart';
 import 'package:flutter_edge_ai/src/model_management/active_embedding_identity.dart';
 import 'package:flutter_edge_ai/src/model_management/active_identity_store.dart';
 import 'package:flutter_edge_ai/src/model_management/install_rule.dart'
     show refuseForeignRecords;
 import 'package:flutter_edge_ai/src/model_management/model_activation.dart';
 import 'package:flutter_edge_ai/src/model_management/restored_filename.dart';
+import 'package:flutter_edge_ai/src/model_management/web_location.dart';
 import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart';
 import 'package:flutter_edge_ai/src/api/install_expectations.dart'
     show activeModelsOf;
@@ -42,6 +46,7 @@ import 'package:flutter_edge_ai/src/utils/file_name_utils.dart';
 /// - Easier to maintain and test
 class WebModelManager extends ModelFileManager
     implements
+        LoadsModelFilePaths,
         DecisionSlot,
         ImageGenSlot,
         InstalledModelActivation,
@@ -889,8 +894,25 @@ class WebModelManager extends ModelFileManager
     return await isModelInstalled(spec);
   }
 
+  /// The paths of [spec]'s files as this page has them, never downloading:
+  /// a network file whose stored copy this page cannot find is named by its
+  /// URL, which an uninstall, a lease or a look at the paths only compares.
+  /// A load hands its engine [loadModelFilePaths] instead.
   @override
-  Future<Map<String, String>?> getModelFilePaths(ModelSpec spec) async {
+  Future<Map<String, String>?> getModelFilePaths(ModelSpec spec) =>
+      _modelFilePaths(spec, load: false);
+
+  /// What a load hands [spec]'s engine: as [getModelFilePaths], but a
+  /// network file whose stored copy is gone is downloaded again
+  /// ([_downloadAgain]), never handed out as its URL.
+  @override
+  Future<Map<String, String>?> loadModelFilePaths(ModelSpec spec) =>
+      _modelFilePaths(spec, load: true);
+
+  Future<Map<String, String>?> _modelFilePaths(
+    ModelSpec spec, {
+    required bool load,
+  }) async {
     await _ensureInitialized();
 
     // Phase 5: Delegate to Modern API
@@ -918,38 +940,27 @@ class WebModelManager extends ModelFileManager
       final String path;
 
       if (file.source is NetworkSource) {
-        // Web: Get registered URL (blob URL for auth downloads)
-        // If URL lost (page reload), restore from Cache API
-        var url = fileSystem.getUrl(file.filename);
-        if (url == null) {
-          edgeAiLog(
-            '[WebModelManager] Blob URL lost for ${file.filename}, restoring from cache...',
-          );
-
-          // Try to restore from Cache API
-          final networkSource = file.source as NetworkSource;
-          final downloadService =
-              registry.downloadService as WebDownloadService;
-          final cacheService = downloadService.cacheService;
-
-          // Get cached blob URL (cache service handles URL normalization internally)
-          final cachedBlobUrl = await cacheService.getCachedBlobUrl(
-            networkSource.url,
-          );
-          if (cachedBlobUrl != null) {
-            edgeAiLog(
-              '[WebModelManager] ✅ Restored blob URL from cache: $cachedBlobUrl',
-            );
-            // Re-register the blob URL
-            fileSystem.registerUrl(file.filename, cachedBlobUrl);
-            url = cachedBlobUrl;
-          } else {
-            edgeAiLog(
-              '[WebModelManager] ⚠️  Not found in cache, will use original URL (may require auth)',
-            );
-          }
-        }
-        path = url ?? (file.source as NetworkSource).url;
+        final networkSource = file.source as NetworkSource;
+        final downloadService = registry.downloadService as WebDownloadService;
+        // The URL registered by this page, else the stored copy (after a
+        // reload), else, for a load only, a new copy.
+        path =
+            fileSystem.getUrl(file.filename) ??
+            await _storedCopyUrl(
+              file.filename,
+              networkSource,
+              downloadService,
+              repository,
+              fileSystem,
+            ) ??
+            (load
+                ? await _downloadAgain(
+                    file.filename,
+                    networkSource,
+                    downloadService,
+                    repository,
+                  )
+                : networkSource.url);
       } else if (file.source is BundledSource) {
         // Web: Bundled resources
         path = await fileSystem.getBundledResourcePath(
@@ -989,6 +1000,193 @@ class WebModelManager extends ModelFileManager
     }
 
     return filePaths.isNotEmpty ? filePaths : null;
+  }
+
+  /// The URL of [filename]'s stored copy, registered for it, when this page
+  /// still has one: on a [WebStorageMode.streaming] page, the whole OPFS
+  /// file its record names ([opfsFileIsWhole]), as `opfs://`, with no
+  /// download, lock or warning; for any other record the Cache API entry of
+  /// [source]'s URL, as a `blob:` URL. Null when there is none, and for an
+  /// OPFS record on a cacheApi or none page, which has no OPFS service
+  /// ([opfsFileSizeOf]): its load is then refused as stored elsewhere
+  /// ([_downloadAgain]), and for a record of another source URL. A read of
+  /// the OPFS file that fails other than as not found throws, on every
+  /// caller, an uninstall and a lease included: a file it cannot tell is
+  /// whole is neither handed out nor taken as gone.
+  Future<String?> _storedCopyUrl(
+    String filename,
+    NetworkSource source,
+    WebDownloadService downloadService,
+    repo.ModelRepository repository,
+    WebFileSystemService fileSystem,
+  ) async {
+    final record = await repository.loadModel(filename);
+    // The bytes of another source under the name are not this spec's
+    // ([_downloadAgain] refuses them by name).
+    if (record != null && !webRecordIsOf(record, source.url)) return null;
+    if (WebLocation.tryParse(record?.webLocation ?? '') case WebOpfsLocation(
+      :final name,
+    )) {
+      if (!opfsFileIsWhole(await opfsFileSizeOf(name), record!.sizeBytes)) {
+        return null;
+      }
+      final url = 'opfs://$name';
+      fileSystem.registerUrl(filename, url);
+      return url;
+    }
+    final cached = await downloadService.cacheService.getCachedBlobUrl(
+      source.url,
+    );
+    if (cached != null) fileSystem.registerUrl(filename, cached);
+    return cached;
+  }
+
+  /// Stores the bytes of an installed network model again, as its install
+  /// did, and returns the URL registered for [filename]: what a load hands
+  /// the engine when the page no longer has them (a cache entry the browser
+  /// evicted or could not read, an OPFS file that is gone or not whole).
+  /// The download goes where the record says the bytes are, with the token
+  /// the install would send when it is the one passed to `initialize` (a
+  /// token given to the install itself is not stored with the record).
+  /// Never the bare network URL: a gated model would fail inside the
+  /// engine, a public one would be read from the network on every load.
+  ///
+  /// What [_storedCopyUrl] found is decided again under the location's
+  /// store lock, the record read again with the preferences reloaded
+  /// ([currentWebRecord]): an OPFS file another tab stored whole meanwhile
+  /// is registered as it is, with no download.
+  ///
+  /// Throws a [StateError] naming the file, and leaves no new copy:
+  /// - for a record of another source URL than [source] (another tab, or
+  ///   this one, installed the name again): nothing is downloaded;
+  /// - for a record whose bytes this page would store elsewhere (the storage
+  ///   mode changed, or a release that wrote no location installed it);
+  /// - for a record uninstalled or installed again before the lock was
+  ///   taken; nothing is deleted;
+  /// - for an OPFS file not whole that cannot be deleted; nothing is
+  ///   downloaded;
+  /// - for a download that fails (an OPFS file it began is deleted), and
+  ///   for a downloaded file whose size cannot be read (it is deleted, and
+  ///   its URL unregistered);
+  /// - when the record was uninstalled or replaced meanwhile, in this tab or
+  ///   another ([keepRestoredWebBytes]): the copy is dropped, and its bytes
+  ///   freed unless a record names them ([freeUnownedWebBytes]).
+  Future<String> _downloadAgain(
+    String filename,
+    NetworkSource source,
+    WebDownloadService downloadService,
+    repo.ModelRepository repository,
+  ) async {
+    final record = await repository.loadModel(filename);
+    final recorded = record?.webLocation;
+    final location = downloadService.locationOf(source.url, filename);
+    if (record == null) {
+      throw StateError(
+        '$filename is not installed any more. Install it again.',
+      );
+    }
+    if (!webRecordIsOf(record, source.url)) {
+      throw StateError(
+        '$filename is installed from ${webRecordSourceOf(record)}, not '
+        '${webUrlForMessage(source.url)}; nothing was downloaded. Install '
+        'the model again.',
+      );
+    }
+    if (recorded != location) {
+      throw StateError(
+        'The stored copy of $filename could not be read, and this page '
+        'stores downloads elsewhere ($location, the record says $recorded). '
+        'Install the model again.',
+      );
+    }
+    final fileSystem =
+        ServiceRegistry.instance.fileSystemService as WebFileSystemService;
+    final hold = await holdStoreLocation(location, filename);
+    try {
+      // What was decided above read this tab's copy of the record, before
+      // the lock: another tab may have installed the name again or stored
+      // the file whole meanwhile. Decided again here, so its file is never
+      // deleted.
+      final current = await currentWebRecord(filename);
+      if (current == null) {
+        throw StateError(
+          '$filename was uninstalled before its stored copy was downloaded '
+          'again; nothing was changed. Install it again.',
+        );
+      }
+      // The same URL as [record], which is [source]'s.
+      if (!webRecordStands(record, current, location)) {
+        throw StateError(
+          '$filename was uninstalled or installed again before its stored '
+          'copy was downloaded again; nothing was changed. Load the model '
+          'again.',
+        );
+      }
+      if (WebLocation.tryParse(location) case WebOpfsLocation(:final name)
+          when opfsFileIsWhole(await opfsFileSizeOf(name), current.sizeBytes)) {
+        final url = 'opfs://$name';
+        fileSystem.registerUrl(filename, url);
+        return url;
+      }
+      // An OPFS file left there is not whole, and the download would take
+      // it as stored: a file that cannot be deleted fails the load.
+      await dropUnfinishedWebBytes(location);
+      warnInRelease(
+        'the stored copy of $filename could not be read; downloading it '
+        'again.',
+      );
+      try {
+        await downloadService
+            .downloadWithProgress(
+              source.url,
+              filename,
+              token: webDownloadToken(
+                source,
+                ServiceRegistry.instance.huggingFaceToken,
+              ),
+            )
+            .drain<void>();
+      } catch (e, stack) {
+        var left = '';
+        try {
+          await dropUnfinishedWebBytes(location);
+        } catch (dropped) {
+          left = ' $dropped';
+        }
+        Error.throwWithStackTrace(
+          StateError(
+            'The stored copy of $filename could not be read, and downloading '
+            'it again failed: $e.$left Install the model again if it needs a '
+            'token of its own.',
+          ),
+          stack,
+        );
+      }
+      final url =
+          fileSystem.getUrl(filename) ??
+          (throw StateError(
+            '$filename was downloaded again but not registered.',
+          ));
+      final bool kept;
+      try {
+        kept = await keepRestoredWebBytes(current, location);
+      } catch (e, stack) {
+        // The size could not be read: the copy is not handed out, and a
+        // load downloads it again.
+        await dropUnrecordedWebBytes(filename, location, e, stack);
+      }
+      if (!kept) {
+        fileSystem.unregisterUrl(filename);
+        await freeUnownedWebBytes(location);
+        throw StateError(
+          '$filename was uninstalled or installed again while its stored copy '
+          'was downloaded again; the copy was dropped. Load the model again.',
+        );
+      }
+      return url;
+    } finally {
+      await hold?.release();
+    }
   }
 
   /// Gets storage statistics for installed models

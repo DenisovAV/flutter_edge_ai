@@ -26,6 +26,7 @@
 @TestOn('browser')
 library;
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:typed_data';
@@ -53,8 +54,11 @@ import 'package:flutter_edge_ai/src/registry/runtime_config.dart';
 import 'package:flutter_edge_ai/src/registry/engine_registry.dart';
 import 'package:flutter_edge_ai/src/services/model_repository.dart' as repo;
 import 'package:flutter_edge_ai/src/web/flutter_edge_ai_web.dart';
+import 'package:flutter_edge_ai/src/model_management/web_stored_bytes.dart'
+    show webStoreLockName;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:shared_preferences_platform_interface/shared_preferences_platform_interface.dart';
 
 import '../catalog/catalog_fixtures.dart' show TestLlm, catalogName;
 
@@ -81,8 +85,32 @@ external void _serve(JSString url, JSUint8Array bytes);
 @JS('__uninstallTest.serveStatus')
 external void _serveStatus(JSString url, int status);
 
+@JS('__uninstallTest.serveBroken')
+external void _serveBroken(JSString url);
+
+@JS('__uninstallTest.holdNext')
+external void _holdNext(JSString url);
+
+@JS('__uninstallTest.releaseHeld')
+external void _releaseHeld(JSString url);
+
+@JS('__uninstallTest.holdLock')
+external JSPromise<JSAny?> _holdLock(JSString name);
+
+@JS('__uninstallTest.releaseLock')
+external void _releaseLock();
+
 @JS('__uninstallTest.fetchCount')
 external int _fetchCount(JSString url);
+
+@JS('__uninstallTest.lastAuthorization')
+external JSString? _lastAuthorization(JSString url);
+
+@JS('__uninstallTest.cacheDelete')
+external JSPromise<JSAny?> _cacheDelete(JSString cache, JSString key);
+
+@JS('__uninstallTest.failNextBodyRead')
+external void _failNextBodyRead(JSString cache, JSString key);
 
 @JS('__uninstallTest.cacheHas')
 external JSPromise<JSBoolean> _cacheHas(JSString cache, JSString key);
@@ -121,6 +149,13 @@ external void _allowGetDirectory();
 @JS('__uninstallTest.failNextOpfsRemove')
 external void _failNextOpfsRemove();
 
+@JS('__uninstallTest.failNextGetFile')
+external void _failNextGetFile();
+
+/// The next [calls] `getFile()` calls answer, the one after fails.
+@JS('__uninstallTest.failGetFileAfter')
+external void _failGetFileAfter(int calls);
+
 @JS('__uninstallTest.opfsRemove')
 external JSPromise<JSAny?> _opfsRemove(JSString name);
 
@@ -139,11 +174,31 @@ const _helpers = r'''
 const served = new Map();
 const realFetch = window.fetch.bind(window);
 const hits = new Map();
+const auths = new Map();
+const held = new Map();
+const releases = new Map();
+let lockRelease = null;
 window.fetch = (input, init) => {
   const url = typeof input === 'string' ? input : input.url;
   const bytes = served.get(url);
   if (bytes === undefined) return realFetch(input, init);
   hits.set(url, (hits.get(url) ?? 0) + 1);
+  auths.set(url, init?.headers?.Authorization ?? null);
+  const gate = held.get(url);
+  if (gate !== undefined) {
+    held.delete(url);
+    return gate.then(() => new Response(bytes, {
+      status: 200,
+      headers: {'Content-Length': String(bytes.length)},
+    }));
+  }
+  if (bytes === 'broken') {
+    // A body that fails after its first chunk, as a dropped connection does.
+    return Promise.resolve(new Response(new ReadableStream({
+      start(c) { c.enqueue(new Uint8Array([1, 2])); },
+      pull(c) { c.error(new TypeError('network error')); },
+    }), {status: 200, headers: {'Content-Length': '8'}}));
+  }
   if (typeof bytes === 'number') {
     return Promise.resolve(new Response('', {status: bytes, statusText: 'Not Found'}));
   }
@@ -162,7 +217,39 @@ const failOnce = (proto, name, error) => {
 window.__uninstallTest = {
   serve(url, bytes) { served.set(url, bytes); },
   serveStatus(url, status) { served.set(url, status); },
+  serveBroken(url) { served.set(url, 'broken'); },
+  // The next fetch of [url] answers once releaseHeld(url) is called.
+  holdNext(url) {
+    held.set(url, new Promise((resolve) => releases.set(url, resolve)));
+  },
+  releaseHeld(url) { releases.get(url)?.(); releases.delete(url); },
+  // Holds the Web Lock [name] exclusively, as another tab would, until
+  // releaseLock().
+  async holdLock(name) {
+    await new Promise((held) => {
+      navigator.locks.request(name, {mode: 'exclusive'},
+          () => new Promise((release) => { lockRelease = release; held(); }));
+    });
+  },
+  releaseLock() { lockRelease?.(); lockRelease = null; },
   fetchCount(url) { return hits.get(url) ?? 0; },
+  lastAuthorization(url) { return auths.get(url) ?? null; },
+  async cacheDelete(cache, key) { await (await caches.open(cache)).delete(key); },
+  // The next read of a cached body fails at its end and its entry
+  // [key] goes, as Chrome 159 does with a damaged entry ("TypeError: network
+  // error"; the entry is doomed).
+  failNextBodyRead(cache, key) {
+    const real = Response.prototype.blob;
+    Response.prototype.blob = async function () {
+      Response.prototype.blob = real;
+      await (await caches.open(cache)).delete(key);
+      const b = new Blob([new Uint8Array(4)]);
+      b.stream = () => new ReadableStream({
+        pull(c) { c.error(new TypeError('network error')); },
+      });
+      return b;
+    };
+  },
   async cacheHas(cache, key) {
     return (await (await caches.open(cache)).match(key)) !== undefined;
   },
@@ -202,6 +289,20 @@ window.__uninstallTest = {
   allowGetDirectory() {
     const proto = StorageManager.prototype;
     if (proto.__realGetDirectory) proto.getDirectory = proto.__realGetDirectory;
+  },
+  failGetFileAfter(calls) {
+    const proto = FileSystemFileHandle.prototype;
+    const real = proto.getFile;
+    let left = calls;
+    proto.getFile = function (...args) {
+      if (left-- > 0) return real.apply(this, args);
+      proto.getFile = real;
+      return Promise.reject(new DOMException('getFile failed', 'InvalidStateError'));
+    };
+  },
+  failNextGetFile() {
+    failOnce(FileSystemFileHandle.prototype, 'getFile',
+      () => new DOMException('getFile failed', 'InvalidStateError'));
   },
   failNextOpfsRemove() {
     failOnce(FileSystemDirectoryHandle.prototype, 'removeEntry',
@@ -353,9 +454,12 @@ void main() {
 
   /// A page start in [mode]: the services and the plugin, over the records
   /// the previous start left, as after a reload.
-  Future<void> restart(WebStorageMode mode) async {
+  Future<void> restart(WebStorageMode mode, {String? huggingFaceToken}) async {
     ServiceRegistry.reset();
-    await ServiceRegistry.initialize(webStorageMode: mode);
+    await ServiceRegistry.initialize(
+      webStorageMode: mode,
+      huggingFaceToken: huggingFaceToken,
+    );
     FlutterEdgeAiPlugin.instance = FlutterEdgeAiWeb();
   }
 
@@ -1424,6 +1528,30 @@ void main() {
   group('WebStorageMode.streaming', () {
     setUp(() => start(WebStorageMode.streaming));
 
+    test('an install whose OPFS file size cannot be read keeps no record, '
+        'file or URL', () async {
+      final url = _url([7, 8, 9]);
+      const name = '${_mark}_unsized.litertlm';
+      _failNextGetFile();
+      await expectLater(
+        _installLlm(url, name),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('getFile failed')),
+          ),
+        ),
+      );
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      expect(await _inOpfs(name), isFalse);
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+    });
+
     test('uninstallModel deletes the OPFS file, and only its own', () async {
       await _installLlm(_url([1, 2, 3]), '${_mark}_a.litertlm');
       await _installLlm(_url([4, 5, 6]), '${_mark}_b.litertlm');
@@ -1781,6 +1909,594 @@ void main() {
         expect(await _opfsBytes(name), 5, reason: 'downloaded, not the file');
       },
     );
+  });
+
+  group('a reload whose stored bytes are gone, loaded without an install', () {
+    // What the engine is handed for the active model's file after a reload:
+    // the restore, with no install call in between.
+    Future<String> pathOf({required bool load}) async {
+      final manager =
+          FlutterEdgeAiPlugin.instance.modelManager as WebModelManager;
+      await manager.ensureInitialized();
+      final active = manager.activeInferenceModel!;
+      final paths = load
+          ? await manager.loadModelFilePaths(active)
+          : await manager.getModelFilePaths(active);
+      return paths![PreferencesKeys.installedModelFileName]!;
+    }
+
+    Future<String> restoredPath() => pathOf(load: true);
+
+    // What [body] printed, with its result.
+    Future<(T, List<String>)> printedBy<T>(Future<T> Function() body) async {
+      final lines = <String>[];
+      final result = await runZoned(
+        body,
+        zoneSpecification: ZoneSpecification(
+          print: (self, parent, zone, line) {
+            lines.add(line);
+            parent.print(zone, line);
+          },
+        ),
+      );
+      return (result, lines);
+    }
+
+    // Another tab's write to [name]'s record, under this tab's copy of the
+    // preferences: seen only once they are read again.
+    Future<void> elsewhere(String name, repo.ModelInfo? record) async {
+      final key = 'flutter.model_$name';
+      final store = SharedPreferencesStorePlatform.instance;
+      if (record == null) {
+        await store.remove(key);
+      } else {
+        await store.setValue('String', key, jsonEncode(record.toJson()));
+      }
+    }
+
+    // [load] started, its download fetched and held until [during] has run.
+    Future<String> restoreHolding(
+      String url,
+      Future<void> Function() during,
+    ) async {
+      _holdNext(url.toJS);
+      final restore = restoredPath();
+      for (var i = 0; i < 400 && _fetchCount(url.toJS) < 2; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      expect(_fetchCount(url.toJS), 2, reason: 'the download again started');
+      await during();
+      _releaseHeld(url.toJS);
+      return restore;
+    }
+
+    Future<void> evict(String url) =>
+        _cacheDelete(_cacheName.toJS, UrlUtils.normalizeUrl(url).toJS).toDart;
+
+    test('an evicted cache entry is downloaded again into the cache and '
+        'its blob: URL handed out, never the network URL', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([110, 111, 112]);
+      const name = '${_mark}_evicted.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+
+      await restart(WebStorageMode.cacheApi);
+      final path = await restoredPath();
+
+      expect(path, startsWith('blob:'));
+      expect(_fetchCount(url.toJS), 2);
+      expect(await _cached(url), isTrue);
+    });
+
+    test('a damaged cache entry is downloaded again', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([113, 114, 115]);
+      const name = '${_mark}_damaged.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.cacheApi);
+      _failNextBodyRead(_cacheName.toJS, UrlUtils.normalizeUrl(url).toJS);
+      final path = await restoredPath();
+
+      expect(path, startsWith('blob:'));
+      expect(_fetchCount(url.toJS), 2);
+      expect(await _cached(url), isTrue);
+    });
+
+    test('the download again sends the token the install would', () async {
+      const token = 'hf_restore_test';
+      await start(WebStorageMode.cacheApi);
+      await restart(WebStorageMode.cacheApi, huggingFaceToken: token);
+      const url =
+          'https://huggingface.co/a/b/resolve/main/${_mark}_gated.litertlm';
+      _serve(url.toJS, Uint8List.fromList([116, 117]).toJS);
+      const name = '${_mark}_gated.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+
+      await restart(WebStorageMode.cacheApi, huggingFaceToken: token);
+      final path = await restoredPath();
+
+      expect(path, startsWith('blob:'));
+      expect(_fetchCount(url.toJS), 2);
+      expect(_lastAuthorization(url.toJS)?.toDart, 'Bearer $token');
+    });
+
+    test('a streaming model whose OPFS file is there is opened from OPFS, '
+        'with no download', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([118, 119]);
+      const name = '${_mark}_opfs_kept.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      final path = await restoredPath();
+
+      expect(path, startsWith('opfs://'));
+      expect(_fetchCount(url.toJS), 1);
+      expect(await _opfsBytes(name), 2);
+    });
+
+    test('a record this page would store elsewhere is an error naming the '
+        'file, not the network URL', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([120, 121]);
+      const name = '${_mark}_moved.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+
+      await restart(WebStorageMode.streaming);
+
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('stores downloads elsewhere')),
+          ),
+        ),
+      );
+      expect(_fetchCount(url.toJS), 1);
+      expect(await _inOpfs(name), isFalse);
+    });
+
+    test(
+      'the paths an uninstall or a lease compares never download: an '
+      'evicted entry is named by its URL, and the uninstall goes through',
+      () async {
+        await start(WebStorageMode.cacheApi);
+        final url = _url([124, 125]);
+        const name = '${_mark}_listed.litertlm';
+        await _installLlm(url, name);
+        await evict(url);
+
+        await restart(WebStorageMode.cacheApi);
+        expect(await pathOf(load: false), url);
+        await FlutterEdgeAi.uninstallModel(name);
+
+        expect(_fetchCount(url.toJS), 1);
+        expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+        expect(await _cached(url), isFalse);
+      },
+    );
+
+    test('a streaming reload whose OPFS file is whole says nothing and '
+        'waits for no lock another tab holds', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([126, 127, 128]);
+      const name = '${_mark}_opfs_quiet.litertlm';
+      await _installLlm(url, name);
+      expect(await _opfsBytes(name), 3);
+
+      await restart(WebStorageMode.streaming);
+      await _holdLock(
+        webStoreLockName(WebLocation.parse((await _locationOf(name))!)).toJS,
+      ).toDart;
+      try {
+        final (path, printed) = await printedBy(restoredPath);
+        expect(path, 'opfs://$name');
+        expect(printed.where((l) => l.contains('WARNING')), isEmpty);
+      } finally {
+        _releaseLock();
+      }
+      expect(_fetchCount(url.toJS), 1);
+    });
+
+    test('an OPFS file left empty, or not of the recorded size, is '
+        'downloaded again', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([129, 130, 131, 132]);
+      const name = '${_mark}_opfs_partial.litertlm';
+      await _installLlm(url, name);
+      final record = await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      );
+      expect(record!.sizeBytes, 4, reason: 'the install records the size');
+
+      for (final (i, left) in [
+        <int>[],
+        [1, 2],
+      ].indexed) {
+        await _opfsWrite(name.toJS, Uint8List.fromList(left).toJS).toDart;
+        await restart(WebStorageMode.streaming);
+        final (path, printed) = await printedBy(restoredPath);
+        expect(path, 'opfs://$name', reason: '$left');
+        expect(_fetchCount(url.toJS), i + 2, reason: '$left');
+        expect(await _opfsBytes(name), 4, reason: '$left');
+        expect(
+          printed.where((l) => l.contains('downloading it again')),
+          hasLength(1),
+        );
+      }
+    });
+
+    // [name]'s record as another tab wrote it: [url]'s bytes, [size] of
+    // them, at the same OPFS location.
+    Future<void> storedElsewhere(String name, String url, int size) async {
+      final before = (await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      ))!;
+      await elsewhere(
+        name,
+        repo.ModelInfo(
+          id: name,
+          source: NetworkSource(url),
+          installedAt: before.installedAt,
+          sizeBytes: size,
+          type: before.type,
+          hasLoraWeights: false,
+          webLocation: before.webLocation,
+        ),
+      );
+    }
+
+    test('an OPFS file another tab installed again from another URL is '
+        'neither deleted nor downloaded over', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([141, 142, 143]);
+      final other = _url([144, 145, 146, 147, 148]);
+      const name = '${_mark}_opfs_raced_replace.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      // The other tab's install, after this tab read the preferences.
+      await _opfsWrite(name.toJS, Uint8List(5).toJS).toDart;
+      await storedElsewhere(name, other, 5);
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('uninstalled or installed again')),
+          ),
+        ),
+      );
+      expect(await _opfsBytes(name), 5, reason: 'the other tab\'s file');
+      expect(_fetchCount(url.toJS), 1);
+    });
+
+    test('an OPFS file another tab stored whole meanwhile is opened as it '
+        'is', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([149, 150, 151]);
+      const name = '${_mark}_opfs_raced_restore.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      // The other tab's restore, of a source whose size changed.
+      await _opfsWrite(name.toJS, Uint8List(4).toJS).toDart;
+      await storedElsewhere(name, url, 4);
+      final (path, printed) = await printedBy(restoredPath);
+      expect(path, 'opfs://$name');
+      expect(await _opfsBytes(name), 4);
+      expect(_fetchCount(url.toJS), 1);
+      expect(printed.where((l) => l.contains('downloading it again')), isEmpty);
+    });
+
+    test('an OPFS file not whole that cannot be deleted fails the load, '
+        'and is not taken as the model', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([152, 153, 154]);
+      const name = '${_mark}_opfs_stuck.litertlm';
+      await _installLlm(url, name);
+      await _opfsWrite(name.toJS, Uint8List(1).toJS).toDart;
+
+      await restart(WebStorageMode.streaming);
+      _failNextOpfsRemove();
+      final (result, printed) = await printedBy(
+        () => restoredPath().then<Object>((p) => p, onError: (Object e) => e),
+      );
+      expect(
+        result,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains(name), contains('could not be deleted')),
+        ),
+      );
+      expect(
+        printed.where((l) => l.contains('downloading it again')),
+        isEmpty,
+        reason: 'nothing was downloaded',
+      );
+      expect(_fetchCount(url.toJS), 1);
+      expect(await _opfsBytes(name), 1);
+      final record = await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      );
+      expect(record!.sizeBytes, 3, reason: 'the recorded size is kept');
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+    });
+
+    test('an OPFS read that fails other than as not found fails the load, '
+        'and deletes and downloads nothing', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([155, 156, 157]);
+      const name = '${_mark}_opfs_unreadable.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      _failNextGetFile();
+      final (result, printed) = await printedBy(
+        () => restoredPath().then<Object>((p) => p, onError: (Object e) => e),
+      );
+      expect(
+        result,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains(name), contains('getFile failed')),
+        ),
+      );
+      expect(printed.where((l) => l.contains('downloading it again')), isEmpty);
+      expect(await _opfsBytes(name), 3);
+      expect(_fetchCount(url.toJS), 1);
+
+      expect(await restoredPath(), 'opfs://$name', reason: 'read again');
+      expect(_fetchCount(url.toJS), 1);
+    });
+
+    // This tab's spec of [name] is [url]'s; another tab installed the name
+    // again from [other], with [size] bytes at the same location. The first
+    // load is refused and reads the other tab's record.
+    Future<void> installedAgainFrom(
+      String name,
+      String url,
+      String other,
+      int size,
+    ) async {
+      await storedElsewhere(name, other, size);
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('uninstalled or installed again'),
+          ),
+        ),
+      );
+    }
+
+    Matcher refusedFor(String name, String url, String other) => throwsA(
+      isA<StateError>().having(
+        (e) => e.message,
+        'message',
+        allOf(contains(name), contains('installed from $other, not $url')),
+      ),
+    );
+
+    test('a record of another URL under the name is not downloaded over with '
+        'this spec\'s bytes', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([158, 159, 160]);
+      final other = _url([161, 162, 163, 164, 165]);
+      const name = '${_mark}_opfs_other_url.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      await _opfsRemove(name.toJS).toDart;
+      // A signed URL: the message shows it without its query.
+      await installedAgainFrom(name, url, '$other?sig=secret', 5);
+      await expectLater(restoredPath(), refusedFor(name, url, other));
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            isNot(contains('secret')),
+          ),
+        ),
+      );
+      expect(_fetchCount(url.toJS), 1);
+      expect(_fetchCount(other.toJS), 0);
+      expect(await _inOpfs(name), isFalse);
+    });
+
+    test('a whole OPFS file of another URL under the name is not handed to '
+        'this spec', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([166, 167, 168]);
+      final other = _url([169, 170, 171, 172, 173]);
+      const name = '${_mark}_opfs_other_whole.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      await _opfsWrite(name.toJS, Uint8List(5).toJS).toDart;
+      await installedAgainFrom(name, url, other, 5);
+      await expectLater(restoredPath(), refusedFor(name, url, other));
+      expect(await _opfsBytes(name), 5, reason: 'the other tab\'s file');
+      expect(_fetchCount(url.toJS), 1);
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+    });
+
+    test('a download again whose size cannot be read keeps no copy and no '
+        'URL', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([174, 175, 176]);
+      const name = '${_mark}_opfs_restore_unsized.litertlm';
+      await _installLlm(url, name);
+      await _opfsWrite(name.toJS, Uint8List(0).toJS).toDart;
+
+      await restart(WebStorageMode.streaming);
+      // Read before the lock and under it; the read after the download
+      // fails.
+      _failGetFileAfter(2);
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('getFile failed')),
+          ),
+        ),
+      );
+      expect(_fetchCount(url.toJS), 2, reason: 'downloaded again');
+      expect(await _inOpfs(name), isFalse);
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+      final record = await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      );
+      expect(record!.sizeBytes, 3, reason: 'the recorded size is kept');
+    });
+
+    test('a streaming download again that fails leaves no OPFS file', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([133, 134]);
+      const name = '${_mark}_opfs_failed.litertlm';
+      await _installLlm(url, name);
+      await _opfsWrite(name.toJS, Uint8List(0).toJS).toDart;
+      _serveBroken(url.toJS);
+
+      await restart(WebStorageMode.streaming);
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('downloading it again failed')),
+          ),
+        ),
+      );
+      expect(await _inOpfs(name), isFalse);
+      expect(await FlutterEdgeAi.isModelInstalled(name), isTrue);
+    });
+
+    test('a record uninstalled by another tab while it was downloaded again '
+        'keeps no copy', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([135, 136]);
+      const name = '${_mark}_raced_uninstall.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+
+      await restart(WebStorageMode.cacheApi);
+      await expectLater(
+        restoreHolding(url, () => elsewhere(name, null)),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('uninstalled or installed again')),
+          ),
+        ),
+      );
+      expect(await _cached(url), isFalse);
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+    });
+
+    test('a record another tab installed again from another URL is not '
+        'pointed at the old copy', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([137, 138]);
+      final other = _url([139, 140]);
+      const name = '${_mark}_raced_replace.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+      final before = (await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      ))!;
+
+      await restart(WebStorageMode.cacheApi);
+      await expectLater(
+        restoreHolding(
+          url,
+          () => elsewhere(
+            name,
+            repo.ModelInfo(
+              id: name,
+              source: NetworkSource(other),
+              installedAt: before.installedAt,
+              sizeBytes: -1,
+              type: before.type,
+              hasLoraWeights: false,
+              webLocation: WebCacheLocation(
+                _cacheName,
+                UrlUtils.normalizeUrl(other),
+              ).encode(),
+            ),
+          ),
+        ),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('uninstalled or installed again')),
+          ),
+        ),
+      );
+      expect(await _cached(url), isFalse, reason: 'no record names it');
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+    });
+
+    test('a download again that fails is an error naming the file', () async {
+      await start(WebStorageMode.cacheApi);
+      final url = _url([122, 123]);
+      const name = '${_mark}_gone.litertlm';
+      await _installLlm(url, name);
+      await evict(url);
+      _serveStatus(url.toJS, 404);
+
+      await restart(WebStorageMode.cacheApi);
+
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('downloading it again failed')),
+          ),
+        ),
+      );
+      expect(_fetchCount(url.toJS), 2);
+    });
   });
 
   group('WebStorageMode.none', () {

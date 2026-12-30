@@ -540,9 +540,9 @@ declares what a target can do, and a request that needs more moves a `prefer`
 decision to the first capable fallback target. `RouteClassifier` and
 `RouteRule` are abstract base classes: extend them, as `final` classes.
 
-Rules run before the classifier, and the first rule that decides ends the
-routing: a rule that sends a request to the cloud does so whatever label the
-classifier would have given it, `private` included. `RouteRule.inputSize`
+Rules run before the classifier, and the first rule that decides skips it: no
+label applies. A rule that sends a request to the cloud does so whatever label
+the classifier would have given it, `private` included. `RouteRule.inputSize`
 decides every request, so a policy with it never asks its classifier; to decide
 only some requests, use `RouteRule.custom` and return null for the rest.
 

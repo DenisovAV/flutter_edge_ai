@@ -628,7 +628,11 @@ final intents = DeciderRouteClassifier.load(() async {
 const maxClassifiedChars = 3000;
 final tooLongToClassify = RouteRule.custom('tooLongToClassify', (request) {
   final text = request.lastUserText;
-  if (text == null || text.trim().length <= maxClassifiedChars) return null;
+  if (text == null ||
+      text.trim().isEmpty ||
+      text.length <= maxClassifiedChars) {
+    return null;
+  }
   return const RouteDecision.prefer(kCloud, reason: 'too long to classify');
 });
 

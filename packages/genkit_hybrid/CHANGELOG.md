@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3
+
+- Docs: a rule decides before the classifier; samples no longer put `inputSize` before one.
+
 ## 0.5.2
 
 - README: genkit_flutter_edge_ai 0.13's role refs and its plugin instance's `warmUp`.

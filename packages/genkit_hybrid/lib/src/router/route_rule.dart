@@ -31,7 +31,10 @@ abstract base class RouteRule {
 
   /// A request whose text is at most [maxChars] characters goes to [small],
   /// a longer one to [large], both `prefer`. Was `InputSizeStrategy`. It
-  /// counts characters, not tokens.
+  /// counts characters, not tokens. It counts every text part of every
+  /// message, the system prompt and the history included, and it decides
+  /// every request: a policy with it never asks its classifier. To decide
+  /// only long requests, use [RouteRule.custom] and return null for the rest.
   factory RouteRule.inputSize({
     required int maxChars,
     required String small,

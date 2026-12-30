@@ -622,6 +622,16 @@ final intents = DeciderRouteClassifier.load(() async {
   ]);
 }); // loading starts now
 
+// The decider fails a call whose text is over its input limit, so a rule takes
+// those first. It measures what the decider reads (the last user message) and
+// decides nothing under the limit, so the classifier is still asked.
+const maxClassifiedChars = 3000;
+final tooLongToClassify = RouteRule.custom('tooLongToClassify', (request) {
+  final text = request.lastUserText;
+  if (text == null || text.length <= maxClassifiedChars) return null;
+  return const RouteDecision.prefer(kCloud, reason: 'too long to classify');
+});
+
 final router = defineHybridRouter(
   ai, // Genkit(plugins: [edge]), edge = flutterEdgeAi(...), no default model
   targets: {
@@ -634,7 +644,7 @@ final router = defineHybridRouter(
   cloudPlugins: [googleAI(apiKey: apiKey)],
   policies: {
     'smart': RoutePolicy(
-      rules: [RouteRule.inputSize(maxChars: 3000, small: kOnDevice, large: kCloud)],
+      rules: [tooLongToClassify],
       classifier: intents,
       labels: {
         'smalltalk': RouteDecision.prefer(kOnDevice),
@@ -663,8 +673,14 @@ await router.warmUp(); // the decider and the on-device model, before the first 
   A decision model that fails (`DeciderEngineException`) closes itself and its deciders: hand
   out a decider of the one `FlutterEdgeAi.getActiveDecisionModel()` builds next.
 - `edge.warmUp(ref)` loads the model through its loader, so the first request reuses it.
-- Every other decider error fails the call, never an abstain — an input over the embedder's or
-  the model's limit included, so keep `RouteRule.inputSize` before the classifier.
+- Every other decider error fails the call, never an abstain, an input over the embedder's or the
+  model's limit included. To route such a request instead, put a `RouteRule.custom` before the
+  classifier that decides only when `request.lastUserText` is too long and returns null otherwise
+  (the limit is in tokens, so a character count is an estimate). Its decision is final: no label
+  applies to that request, so in a policy with a label that must stay on the device make it
+  `RouteDecision.only(kOnDevice)`, not the cloud. `RouteRule.inputSize` does not fit here: it
+  decides every request, so the classifier is never asked, and it counts the system prompt and the
+  history too.
 - The route info carries the label, the decider's abstain signal as `score`, the margin, and its
   method, calibration, space id and timings under `details`.
 

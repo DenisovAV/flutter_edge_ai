@@ -102,13 +102,14 @@ class WordPieceEmbeddingTokenizer implements EmbeddingTokenizer {
   ///
   /// Older exports (`google-bert/bert-base-uncased`) have no `model.type`;
   /// `tokenizers` tells those by their fields, and so does this: a word piece
-  /// model has a vocabulary, a continuation prefix and a word length limit,
-  /// and no merges.
+  /// model has a vocabulary, an unknown token, a continuation prefix and a
+  /// word length limit, and no merges.
   static bool isWordPieceJson(Map<String, dynamic> json) {
     final model = json['model'];
     if (model is! Map) return false;
     if (model['type'] case final type?) return type == 'WordPiece';
     return model['vocab'] is Map &&
+        model['unk_token'] is String &&
         model['continuing_subword_prefix'] is String &&
         model['max_input_chars_per_word'] is int &&
         !model.containsKey('merges');

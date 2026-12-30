@@ -50,27 +50,18 @@ void main() {
     });
 
     test('a file without model.type that is not WordPiece is refused', () {
-      const vocab = {'[UNK]': 0};
+      const wordPiece = <String, Object?>{
+        'unk_token': '[UNK]',
+        'continuing_subword_prefix': '##',
+        'max_input_chars_per_word': 100,
+        'vocab': {'[UNK]': 0},
+      };
       for (final model in <Map<String, Object?>>[
-        // GPT-2 and RoBERTa: BPE.
-        {'continuing_subword_prefix': '', 'vocab': vocab, 'merges': <String>[]},
-        // WordPiece's fields, but with merges.
-        {
-          'continuing_subword_prefix': '##',
-          'max_input_chars_per_word': 100,
-          'vocab': vocab,
-          'merges': <String>[],
-        },
-        // WordLevel.
-        {'unk_token': '[UNK]', 'vocab': vocab},
-        // Unigram: the vocabulary is a list.
-        {
-          'continuing_subword_prefix': '##',
-          'max_input_chars_per_word': 100,
-          'vocab': <Object?>[],
-        },
-        {'max_input_chars_per_word': 100, 'vocab': vocab},
-        {'continuing_subword_prefix': '##', 'vocab': vocab},
+        // Each field is required.
+        for (final field in wordPiece.keys) {...wordPiece}..remove(field),
+        // BPE has merges, and Unigram's vocabulary is a list.
+        {...wordPiece, 'merges': <String>[]},
+        {...wordPiece, 'vocab': <Object?>[]},
       ]) {
         final text = jsonEncode({'model': model});
         expect(

@@ -54,7 +54,7 @@ silently do the other thing.
    is what reading the flagged skills is for. Step 12d is the release backstop,
    not the first time this happens.
 
-### Definition of Done (paste it; check 1a–8b and 8f before Step 10 publish; 10b right after it; 12a/12b/12e belong to the release PR and 12c is verified after merge)
+### Definition of Done (paste it; check 1a–8b and 8f before Step 10 publish; 10b right after it; 12a/12b/12e/12f belong to the release PR and 12c is verified after merge)
 
 ```
 [ ] Pre-flight: git clean · analyze 0 err · flutter test green · build web + one native target
@@ -1220,16 +1220,21 @@ gh api repos/DenisovAV/flutter_edge_ai/private-vulnerability-reporting   # must 
 ```
 
 - **Supported versions.** "Every package in `packages/` is published": a new
-  package in this release is published in it, or the sentence changes. The
-  `flutter_gemma*` paragraph still matches pub.dev (discontinued, last 1.11.4).
-- **In scope.** A new native download (hook, source, vendor) is checked against
-  a SHA-256 pinned in the package, or the sentence changes. A new model format,
-  agent skill type or token is in the list.
-- **Out of scope.** A new engine or store dependency (a runtime we wrap) is named.
-- **Advice.** "An install checks a file's size, not its hash" and "MCP tools go
-  through `permissionHook`, which denies by default" still describe the code;
-  if a hash check or an approval hook for the other skill types lands, the
-  advice changes in the same PR.
+  package in this release is published in it, or the sentence changes.
+  `curl -s https://pub.dev/api/packages/flutter_gemma` still shows
+  `"isDiscontinued":true` and latest 1.11.4.
+- **In scope.** A new native library download (hook, source, vendor) is checked
+  against a SHA-256 pinned in the package, or the sentence changes. A new agent
+  skill type or token type (such as a Hugging Face token) is in the list; model
+  formats are not listed one by one.
+- **Out of scope.** The list names the main runtimes and "other dependencies"
+  covers the rest; add a name only for a runtime as central as those.
+- **Advice.** "No install compares a file with a hash", "An install checks a
+  file's size where the expected size is known … but not on the web" and "MCP
+  tools go through `permissionHook`, which denies by default; a tool marked
+  `alwaysAllow` skips it" still describe the code; if a hash check, a size
+  check on the web or an approval hook for JavaScript skills or intents lands,
+  the advice changes in the same PR.
 - No signed releases, audits, bug bounty, certificates or e-mail address: none
   exist.
 

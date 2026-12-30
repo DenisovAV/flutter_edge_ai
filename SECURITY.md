@@ -7,9 +7,9 @@ fixes are made only for the latest published version of each package. If you
 are on an older version, update to the latest one to get a fix.
 
 `flutter_gemma` and the other `flutter_gemma*` packages are the old names of
-this project. They are discontinued on pub.dev (the last core release is
-`flutter_gemma` 1.11.4) and get no updates, security fixes included. Move to
-`flutter_edge_ai`: the [migration guide](packages/flutter_edge_ai/MIGRATION.md)
+this project. `flutter_gemma` is discontinued on pub.dev (its last release is
+1.11.4), and none of the old packages gets updates, security fixes included.
+Move to `flutter_edge_ai`: the [migration guide](packages/flutter_edge_ai/MIGRATION.md)
 lists the new name of each package.
 
 ## Reporting a vulnerability
@@ -36,20 +36,21 @@ Please include:
 - When the fix is released, we publish a GitHub Security Advisory and credit
   you, unless you prefer not to be named.
 
-Please keep the details private until the fix is released, and for no longer
-than 90 days from your report.
+Please keep the details private until the fix is released. If there is no
+fix 90 days after your report, you may publish them.
 
 ## In scope
 
 - How the build hooks download native libraries and check them against the
   SHA-256 pinned in the package.
-- Reading model files: `.litertlm`, `.tflite`, `.onnx`, `.gguf`, tokenizer and
-  config files, and the containers and headers our code parses.
+- Reading model files (`.litertlm`, `.tflite`, `.onnx`, `.gguf` and others),
+  tokenizer and config files, and the containers and headers our code parses.
 - The tools and skills of `flutter_edge_ai_agent` (text, JavaScript, native
   intents and MCP), including prompt injection that makes the agent act without
   the user's consent.
 - Leaks of tokens (such as a Hugging Face token) or of user data: prompts,
-  chats, documents, audio and images.
+  chats, documents, audio and images, including what `flutter_edge_ai_any`
+  syncs between devices.
 - This repository's CI and the publishing of releases (pub.dev packages and
   the native archives on GitHub Releases).
 
@@ -66,12 +67,15 @@ than 90 days from your report.
 
 - Download models only from sources you trust. The built-in catalogs pin each
   model to a Hugging Face commit.
-- An install checks a file's size, not its hash. If you need to be sure of the
-  file, compare its SHA-256 with the one its publisher gives (the catalog's
+- No install compares a file with a hash. An install checks a file's size
+  where the expected size is known (a catalog install, or `expectedSize` on
+  `fromNetwork`), but not on the web. If you need to be sure of the file,
+  compare its SHA-256 with the one its publisher gives (the catalog's
   values are in [`model_registry/models/`](model_registry/models/)).
 - Do not put a Hugging Face token or any other secret in the app's code or
   assets. Anything shipped in the app can be read out of it.
 - Ask the user before an agent skill sends a message, shares data, spends money
   or changes anything. MCP tools go through `permissionHook`, which denies by
-  default; for the other skill types, add the check in your app. Load
+  default; a tool marked `alwaysAllow` skips it. For JavaScript skills,
+  `schedule_notification` and intents you add, add the check in your app. Load
   JavaScript skills only from sources you trust.

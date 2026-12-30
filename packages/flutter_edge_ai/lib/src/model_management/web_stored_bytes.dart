@@ -852,23 +852,74 @@ Future<int> webRecordSizeOf(String location) async {
   return -1;
 }
 
-/// The size of the OPFS file [name], null when there is none (or no OPFS).
-Future<int?> opfsFileSizeOf(String name) async =>
-    _webDownloadFor('the OPFS file $name').opfsService
-        ?.getCachedModelSize(name);
+/// The size of the OPFS file [name], read through OPFS itself rather than
+/// `opfs_helper.js`, which reads every error as "not there". Null when OPFS
+/// answers NotFoundError, and on a page that stores no download in OPFS:
+/// only [WebStorageMode.streaming] has an OPFS service, cacheApi and none
+/// have none. Any other failure throws a [StateError] naming the file, so a
+/// read that cannot tell deletes and downloads nothing.
+Future<int?> opfsFileSizeOf(String name) async {
+  if (_webDownloadFor('the OPFS file $name').opfsService == null) return null;
+  final storage = _storage;
+  if (storage == null || !storage.has('getDirectory')) {
+    throw StateError('The OPFS file $name could not be read: no OPFS.');
+  }
+  final opened = await _settle(storage.getDirectory());
+  if (opened.error case final error?) {
+    throw StateError('OPFS could not be opened to read $name: $error');
+  }
+  final found = await _settle(
+    (opened.value! as _Directory).getFileHandle(name.toJS),
+  );
+  if (found.error case final error?) {
+    if (error.name == 'NotFoundError') return null;
+    throw StateError('OPFS could not be read for $name: $error');
+  }
+  final file = await _settle((found.value! as _FileHandle).getFile());
+  if (file.error case final error?) {
+    if (error.name == 'NotFoundError') return null;
+    throw StateError('The OPFS file $name could not be read: $error');
+  }
+  return (file.value! as _File).size.toDartInt;
+}
 
-/// Deletes the OPFS file at [location], when it is one, that a download
-/// which did not finish may have left; the caller holds its store lock
-/// ([holdStoreLocation]). A failure is printed: a later load finds the
-/// file not whole ([opfsFileIsWhole]) and downloads it again.
+/// Deletes the OPFS file at [location], when it is one, that is not whole
+/// or that a download which did not finish may have left; the caller holds
+/// its store lock ([holdStoreLocation]). A failure throws the
+/// [StateError] of [_deleteOpfsFile], naming the file: the download would
+/// otherwise find the file there and take it as stored.
 Future<void> dropUnfinishedWebBytes(String location) async {
   if (WebLocation.tryParse(location) case WebOpfsLocation(:final name)) {
-    try {
-      await _deleteOpfsFile(name, recorded: true);
-    } catch (e) {
-      warnInRelease('the unfinished OPFS file $name was not deleted: $e');
-    }
+    await _deleteOpfsFile(name, recorded: true);
   }
+}
+
+/// The record [id] as stored now, read in one lane step
+/// ([LifecycleLane.runOrJoin]) with the preferences reloaded
+/// ([_reloadedPreferences]), so another tab's install or uninstall is seen;
+/// a page in [WebStorageMode.none] keeps its records in memory only.
+Future<ModelInfo?> currentWebRecord(String id) =>
+    ServiceRegistry.instance.lifecycleLane.runOrJoin(() => _currentRecord(id));
+
+Future<ModelInfo?> _currentRecord(String id) async {
+  final registry = ServiceRegistry.instance;
+  if (registry.webStorageMode != WebStorageMode.none) {
+    await _reloadedPreferences();
+  }
+  return registry.modelRepository.loadModel(id);
+}
+
+/// Whether [now] is still the record [before] of bytes at [location]: the
+/// same network source URL and the same location.
+bool webRecordStands(ModelInfo before, ModelInfo? now, String location) {
+  final url = switch (before.source) {
+    NetworkSource(:final url) => url,
+    _ => null,
+  };
+  return now != null &&
+      now.webLocation == location &&
+      now.source is NetworkSource &&
+      (now.source as NetworkSource).url == url;
 }
 
 /// Whether the record [before] still stands, as the record of
@@ -882,18 +933,8 @@ Future<void> dropUnfinishedWebBytes(String location) async {
 Future<bool> keepRestoredWebBytes(ModelInfo before, String location) =>
     ServiceRegistry.instance.lifecycleLane.runOrJoin(() async {
       final registry = ServiceRegistry.instance;
-      if (registry.webStorageMode != WebStorageMode.none) {
-        await _reloadedPreferences();
-      }
-      final now = await registry.modelRepository.loadModel(before.id);
-      final url = switch (before.source) {
-        NetworkSource(:final url) => url,
-        _ => null,
-      };
-      if (now == null ||
-          now.webLocation != location ||
-          now.source is! NetworkSource ||
-          (now.source as NetworkSource).url != url) {
+      final now = await _currentRecord(before.id);
+      if (now == null || !webRecordStands(before, now, location)) {
         return false;
       }
       final size = await webRecordSizeOf(location);
@@ -1012,6 +1053,14 @@ extension type _StorageManager._(JSObject _) implements JSObject {
 extension type _Directory._(JSObject _) implements JSObject {
   external JSPromise<JSAny?> removeEntry(JSString name);
   external JSPromise<JSAny?> getFileHandle(JSString name);
+}
+
+extension type _FileHandle._(JSObject _) implements JSObject {
+  external JSPromise<JSAny?> getFile();
+}
+
+extension type _File._(JSObject _) implements JSObject {
+  external JSNumber get size;
 }
 
 /// Deletes [name] from the root of the page's OPFS, where

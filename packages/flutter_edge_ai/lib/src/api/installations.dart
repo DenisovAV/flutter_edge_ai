@@ -76,7 +76,11 @@ final class InstallationInfo {
   /// operating system provides.
   final List<String> files;
 
-  /// Its files' size in bytes, when it has files.
+  /// Its files' size in bytes; null when it has no files (a built-in model)
+  /// or the size is not recorded. On the web the size is recorded only for
+  /// an install in OPFS (`WebStorageMode.streaming`) from 2.9.7 on: an
+  /// install in the Cache API (`WebStorageMode.cacheApi`), in memory
+  /// (`WebStorageMode.none`), or in OPFS by an earlier release reports null.
   final int? sizeBytes;
 
   @override

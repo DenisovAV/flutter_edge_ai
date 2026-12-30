@@ -1003,10 +1003,14 @@ class WebModelManager extends ModelFileManager
   }
 
   /// The URL of [filename]'s stored copy, registered for it, when this page
-  /// still has one: the whole OPFS file its record names
-  /// ([opfsFileIsWhole]), as `opfs://`, with no download, lock or warning;
-  /// for any other record the Cache API entry of [source]'s URL, as a
-  /// `blob:` URL. Null when there is none.
+  /// still has one: on a [WebStorageMode.streaming] page, the whole OPFS
+  /// file its record names ([opfsFileIsWhole]), as `opfs://`, with no
+  /// download, lock or warning; for any other record the Cache API entry of
+  /// [source]'s URL, as a `blob:` URL. Null when there is none, and for an
+  /// OPFS record on a cacheApi or none page, which has no OPFS service
+  /// ([opfsFileSizeOf]): its load is then refused as stored elsewhere
+  /// ([_downloadAgain]). A read of the OPFS file that fails other than as
+  /// not found throws.
   Future<String?> _storedCopyUrl(
     String filename,
     NetworkSource source,
@@ -1042,9 +1046,18 @@ class WebModelManager extends ModelFileManager
   /// Never the bare network URL: a gated model would fail inside the
   /// engine, a public one would be read from the network on every load.
   ///
+  /// What [_storedCopyUrl] found is decided again under the location's
+  /// store lock, the record read again with the preferences reloaded
+  /// ([currentWebRecord]): an OPFS file another tab stored whole meanwhile
+  /// is registered as it is, with no download.
+  ///
   /// Throws a [StateError] naming the file, and leaves no new copy:
   /// - for a record whose bytes this page would store elsewhere (the storage
   ///   mode changed, or a release that wrote no location installed it);
+  /// - for a record uninstalled or installed again before the lock was
+  ///   taken; nothing is deleted;
+  /// - for an OPFS file not whole that cannot be deleted; nothing is
+  ///   downloaded;
   /// - for a download that fails (an OPFS file it began is deleted);
   /// - when the record was uninstalled or replaced meanwhile, in this tab or
   ///   another ([keepRestoredWebBytes]): the copy is dropped, and its bytes
@@ -1065,15 +1078,34 @@ class WebModelManager extends ModelFileManager
         'Install the model again.',
       );
     }
-    warnInRelease(
-      'the stored copy of $filename could not be read; downloading it again.',
-    );
     final fileSystem =
         ServiceRegistry.instance.fileSystemService as WebFileSystemService;
     final hold = await holdStoreLocation(location, filename);
     try {
-      // An OPFS file left there is not whole ([_storedCopyUrl] found none),
-      // and the download would take it as stored.
+      // What was decided above read this tab's copy of the record, before
+      // the lock: another tab may have installed the name again or stored
+      // the file whole meanwhile. Decided again here, so its file is never
+      // deleted.
+      final current = await currentWebRecord(filename);
+      if (current == null || !webRecordStands(record, current, location)) {
+        throw StateError(
+          '$filename was uninstalled or installed again before its stored '
+          'copy was downloaded again; nothing was changed. Load the model '
+          'again.',
+        );
+      }
+      if (WebLocation.tryParse(location) case WebOpfsLocation(:final name)
+          when opfsFileIsWhole(await opfsFileSizeOf(name), current.sizeBytes)) {
+        final url = 'opfs://$name';
+        fileSystem.registerUrl(filename, url);
+        return url;
+      }
+      warnInRelease(
+        'the stored copy of $filename could not be read; downloading it '
+        'again.',
+      );
+      // An OPFS file left there is not whole, and the download would take
+      // it as stored: a file that cannot be deleted fails the load.
       await dropUnfinishedWebBytes(location);
       try {
         await downloadService
@@ -1087,11 +1119,16 @@ class WebModelManager extends ModelFileManager
             )
             .drain<void>();
       } catch (e, stack) {
-        await dropUnfinishedWebBytes(location);
+        var left = '';
+        try {
+          await dropUnfinishedWebBytes(location);
+        } catch (dropped) {
+          left = ' $dropped';
+        }
         Error.throwWithStackTrace(
           StateError(
             'The stored copy of $filename could not be read, and downloading '
-            'it again failed: $e. Install the model again if it needs a '
+            'it again failed: $e.$left Install the model again if it needs a '
             'token of its own.',
           ),
           stack,
@@ -1102,7 +1139,7 @@ class WebModelManager extends ModelFileManager
           (throw StateError(
             '$filename was downloaded again but not registered.',
           ));
-      if (!await keepRestoredWebBytes(record, location)) {
+      if (!await keepRestoredWebBytes(current, location)) {
         fileSystem.unregisterUrl(filename);
         await freeUnownedWebBytes(location);
         throw StateError(

@@ -149,6 +149,9 @@ external void _allowGetDirectory();
 @JS('__uninstallTest.failNextOpfsRemove')
 external void _failNextOpfsRemove();
 
+@JS('__uninstallTest.failNextGetFile')
+external void _failNextGetFile();
+
 @JS('__uninstallTest.opfsRemove')
 external JSPromise<JSAny?> _opfsRemove(JSString name);
 
@@ -282,6 +285,10 @@ window.__uninstallTest = {
   allowGetDirectory() {
     const proto = StorageManager.prototype;
     if (proto.__realGetDirectory) proto.getDirectory = proto.__realGetDirectory;
+  },
+  failNextGetFile() {
+    failOnce(FileSystemFileHandle.prototype, 'getFile',
+      () => new DOMException('getFile failed', 'InvalidStateError'));
   },
   failNextOpfsRemove() {
     failOnce(FileSystemDirectoryHandle.prototype, 'removeEntry',
@@ -2087,6 +2094,131 @@ void main() {
       }
     });
 
+    // [name]'s record as another tab wrote it: [url]'s bytes, [size] of
+    // them, at the same OPFS location.
+    Future<void> storedElsewhere(String name, String url, int size) async {
+      final before = (await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      ))!;
+      await elsewhere(
+        name,
+        repo.ModelInfo(
+          id: name,
+          source: NetworkSource(url),
+          installedAt: before.installedAt,
+          sizeBytes: size,
+          type: before.type,
+          hasLoraWeights: false,
+          webLocation: before.webLocation,
+        ),
+      );
+    }
+
+    test('an OPFS file another tab installed again from another URL is '
+        'neither deleted nor downloaded over', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([141, 142, 143]);
+      final other = _url([144, 145, 146, 147, 148]);
+      const name = '${_mark}_opfs_raced_replace.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      // The other tab's install, after this tab read the preferences.
+      await _opfsWrite(name.toJS, Uint8List(5).toJS).toDart;
+      await storedElsewhere(name, other, 5);
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('uninstalled or installed again')),
+          ),
+        ),
+      );
+      expect(await _opfsBytes(name), 5, reason: 'the other tab\'s file');
+      expect(_fetchCount(url.toJS), 1);
+    });
+
+    test('an OPFS file another tab stored whole meanwhile is opened as it '
+        'is', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([149, 150, 151]);
+      const name = '${_mark}_opfs_raced_restore.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      // The other tab's restore, of a source whose size changed.
+      await _opfsWrite(name.toJS, Uint8List(4).toJS).toDart;
+      await storedElsewhere(name, url, 4);
+      final (path, printed) = await printedBy(restoredPath);
+      expect(path, 'opfs://$name');
+      expect(await _opfsBytes(name), 4);
+      expect(_fetchCount(url.toJS), 1);
+      expect(printed.where((l) => l.contains('downloading it again')), isEmpty);
+    });
+
+    test('an OPFS file not whole that cannot be deleted fails the load, '
+        'and is not taken as the model', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([152, 153, 154]);
+      const name = '${_mark}_opfs_stuck.litertlm';
+      await _installLlm(url, name);
+      await _opfsWrite(name.toJS, Uint8List(1).toJS).toDart;
+
+      await restart(WebStorageMode.streaming);
+      _failNextOpfsRemove();
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('could not be deleted')),
+          ),
+        ),
+      );
+      expect(_fetchCount(url.toJS), 1);
+      expect(await _opfsBytes(name), 1);
+      final record = await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      );
+      expect(record!.sizeBytes, 3, reason: 'the recorded size is kept');
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+    });
+
+    test('an OPFS read that fails other than as not found fails the load, '
+        'and deletes and downloads nothing', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([155, 156, 157]);
+      const name = '${_mark}_opfs_unreadable.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      _failNextGetFile();
+      final (result, printed) = await printedBy(
+        () => restoredPath().then<Object>((p) => p, onError: (Object e) => e),
+      );
+      expect(
+        result,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains(name), contains('getFile failed')),
+        ),
+      );
+      expect(printed.where((l) => l.contains('downloading it again')), isEmpty);
+      expect(await _opfsBytes(name), 3);
+      expect(_fetchCount(url.toJS), 1);
+
+      expect(await restoredPath(), 'opfs://$name', reason: 'read again');
+      expect(_fetchCount(url.toJS), 1);
+    });
+
     test('a streaming download again that fails leaves no OPFS file', () async {
       await start(WebStorageMode.streaming);
       final url = _url([133, 134]);
@@ -2169,7 +2301,13 @@ void main() {
             ),
           ),
         ),
-        throwsA(isA<StateError>()),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('uninstalled or installed again')),
+          ),
+        ),
       );
       expect(await _cached(url), isFalse, reason: 'no record names it');
       expect(

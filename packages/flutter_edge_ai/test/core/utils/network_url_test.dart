@@ -96,9 +96,21 @@ void main() {
         'https://HuggingFace.co/org/repo/resolve/main/model.litertlm',
         'https://cdn-lfs.huggingface.co/repos/ab/cd/model.bin',
         'https://cdn-lfs-us-1.huggingface.co/repos/ab/cd/model.bin',
-        'http://huggingface.co:443/org/repo/resolve/main/m.bin',
+        'HTTPS://huggingface.co:443/org/repo/resolve/main/m.bin',
       ]) {
         expect(isHuggingFaceUrl(url), isTrue, reason: url);
+      }
+    });
+
+    test('a URL that is not https gets no token, on any Hugging Face host', () {
+      for (final url in [
+        'http://huggingface.co/org/repo/resolve/main/model.litertlm',
+        'http://huggingface.co:443/org/repo/resolve/main/m.bin',
+        'http://cdn-lfs.huggingface.co/repos/ab/cd/model.bin',
+        'ws://huggingface.co/org/repo',
+        'huggingface.co/org/repo/resolve/main/model.litertlm',
+      ]) {
+        expect(isHuggingFaceUrl(url), isFalse, reason: url);
       }
     });
 

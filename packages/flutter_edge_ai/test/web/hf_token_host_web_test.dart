@@ -72,6 +72,16 @@ void main() {
     }
   });
 
+  test('a Hugging Face URL that is not https gets none', () async {
+    for (final url in [
+      'http://huggingface.co/org/repo/resolve/main/m.bin',
+      'http://cdn-lfs.huggingface.co/repos/ab/cd/m.bin',
+    ]) {
+      downloads.tokens.clear();
+      expect(await tokenSentTo(url), isNull, reason: url);
+    }
+  });
+
   test("the source's own token is sent to any host", () async {
     expect(await tokenSentTo('https://example.com/m.bin', token: 'own'), 'own');
   });

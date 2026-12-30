@@ -76,3 +76,14 @@ jobs:
         run: |
           flutter pub get
           flutter build web --release --base-href /try/
+
+      - name: Assemble /try into the Jaspr build output
+        run: |
+          mkdir -p website/build/jaspr/try
+          cp -R packages/flutter_edge_ai/example/build/web/. website/build/jaspr/try/
+
+      - name: Add the Cloudflare Web Analytics beacon to every page
+        # The same step the deploy runs, over the same pages: it fails on a
+        # page without exactly one </body> to place the beacon in.
+        working-directory: website
+        run: python3 tool/inject_cf_beacon.py build/jaspr

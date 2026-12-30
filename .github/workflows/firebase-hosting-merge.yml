@@ -89,6 +89,12 @@ jobs:
           mkdir -p website/build/jaspr/try
           cp -R packages/flutter_edge_ai/example/build/web/. website/build/jaspr/try/
 
+      - name: Add the Cloudflare Web Analytics beacon to every page
+        # The apex is "DNS only" in Cloudflare, so this beacon is what counts
+        # visits. It runs after every page (Jaspr, codelabs, /try) is in place.
+        working-directory: website
+        run: python3 tool/inject_cf_beacon.py build/jaspr
+
       - name: Deploy to Firebase Hosting (live)
         uses: FirebaseExtended/action-hosting-deploy@v0
         with:

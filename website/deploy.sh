@@ -68,6 +68,9 @@ else
   exit 1
 fi
 
+echo "==> Adding the Cloudflare Web Analytics beacon to every page…"
+python3 tool/inject_cf_beacon.py build/jaspr
+
 echo "==> Deploying to Firebase Hosting ($TARGET)…"
 firebase deploy --only "hosting:$TARGET" --project "$PROJECT"
 

@@ -843,13 +843,59 @@ Future<void> saveWebRecord(ModelRepository repository, ModelInfo record) =>
 bool opfsFileIsWhole(int? size, int recordedSize) =>
     size != null && size > 0 && (recordedSize <= 0 || size == recordedSize);
 
-/// The size the record of a file stored at [location] keeps: the OPFS
-/// file's, read now, for an OPFS location; -1 (not known) for any other.
+/// The size the record of a file just stored at [location] keeps: the
+/// OPFS file's, read now, for an OPFS location; -1 (not known) for any
+/// other. A file not there throws a [StateError], as does a read that fails
+/// ([opfsFileSizeOf]): a record is never written without its size.
 Future<int> webRecordSizeOf(String location) async {
   if (WebLocation.tryParse(location) case WebOpfsLocation(:final name)) {
-    return await opfsFileSizeOf(name) ?? -1;
+    return await opfsFileSizeOf(name) ??
+        (throw StateError('The OPFS file $name was stored but is not there.'));
   }
   return -1;
+}
+
+/// Whether [record] keeps the bytes of [url]: a network source of the same
+/// URL, its query and a trailing slash aside, as the Cache API keys compare
+/// ([UrlUtils.normalizeUrl]).
+bool webRecordIsOf(ModelInfo record, String url) => switch (record.source) {
+  NetworkSource(url: final recorded) =>
+    UrlUtils.normalizeUrl(recorded) == UrlUtils.normalizeUrl(url),
+  _ => false,
+};
+
+/// What [record] was installed from, for a message.
+String webRecordSourceOf(ModelInfo record) => switch (record.source) {
+  NetworkSource(:final url) => url,
+  final other => '$other',
+};
+
+/// Undoes a store at [location] for [filename] whose record could not be
+/// written: the URL the download registered goes, and the OPFS file it
+/// wrote is deleted. The caller holds the location's store lock. A failure
+/// to delete is added to [error], which is thrown.
+Future<Never> dropUnrecordedWebBytes(
+  String filename,
+  String location,
+  Object error,
+  StackTrace stack,
+) async {
+  if (ServiceRegistry.instance.fileSystemService
+      case final WebFileSystemService files) {
+    files.unregisterUrl(filename);
+  }
+  var left = '';
+  try {
+    await dropUnfinishedWebBytes(location);
+  } catch (dropped) {
+    left = ' $dropped';
+  }
+  Error.throwWithStackTrace(
+    left.isEmpty
+        ? error
+        : StateError('$error; the file it stored is left:$left'),
+    stack,
+  );
 }
 
 /// The size of the OPFS file [name], read through OPFS itself rather than

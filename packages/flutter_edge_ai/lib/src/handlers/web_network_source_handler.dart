@@ -125,6 +125,16 @@ class WebNetworkSourceHandler implements SourceHandler {
         yield progress;
       }
 
+      // An OPFS file's size, which a later load checks it against
+      // (opfsFileIsWhole); not known (-1) for a Cache API entry. A file
+      // whose size cannot be read gets no record, and goes with its URL.
+      final int sizeBytes;
+      try {
+        sizeBytes = await webRecordSizeOf(location);
+      } catch (e, stack) {
+        await dropUnrecordedWebBytes(filename, location, e, stack);
+      }
+
       // Save metadata to repository
       // Repository type is selected by ServiceRegistry based on enableCache:
       // - enableCache=true: SharedPreferencesModelRepository (persistent)
@@ -133,9 +143,7 @@ class WebNetworkSourceHandler implements SourceHandler {
         id: filename,
         source: source,
         installedAt: DateTime.now(),
-        // An OPFS file's size, which a later load checks it against
-        // (opfsFileIsWhole); not known (-1) for a Cache API entry.
-        sizeBytes: await webRecordSizeOf(location),
+        sizeBytes: sizeBytes,
         type: modelType,
         hasLoraWeights: false,
         webLocation: location,

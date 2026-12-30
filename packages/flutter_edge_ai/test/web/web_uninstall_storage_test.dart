@@ -152,6 +152,10 @@ external void _failNextOpfsRemove();
 @JS('__uninstallTest.failNextGetFile')
 external void _failNextGetFile();
 
+/// The next [calls] `getFile()` calls answer, the one after fails.
+@JS('__uninstallTest.failGetFileAfter')
+external void _failGetFileAfter(int calls);
+
 @JS('__uninstallTest.opfsRemove')
 external JSPromise<JSAny?> _opfsRemove(JSString name);
 
@@ -285,6 +289,16 @@ window.__uninstallTest = {
   allowGetDirectory() {
     const proto = StorageManager.prototype;
     if (proto.__realGetDirectory) proto.getDirectory = proto.__realGetDirectory;
+  },
+  failGetFileAfter(calls) {
+    const proto = FileSystemFileHandle.prototype;
+    const real = proto.getFile;
+    let left = calls;
+    proto.getFile = function (...args) {
+      if (left-- > 0) return real.apply(this, args);
+      proto.getFile = real;
+      return Promise.reject(new DOMException('getFile failed', 'InvalidStateError'));
+    };
   },
   failNextGetFile() {
     failOnce(FileSystemFileHandle.prototype, 'getFile',
@@ -1514,6 +1528,30 @@ void main() {
   group('WebStorageMode.streaming', () {
     setUp(() => start(WebStorageMode.streaming));
 
+    test('an install whose OPFS file size cannot be read keeps no record, '
+        'file or URL', () async {
+      final url = _url([7, 8, 9]);
+      const name = '${_mark}_unsized.litertlm';
+      _failNextGetFile();
+      await expectLater(
+        _installLlm(url, name),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('getFile failed')),
+          ),
+        ),
+      );
+      expect(await FlutterEdgeAi.isModelInstalled(name), isFalse);
+      expect(await _inOpfs(name), isFalse);
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+    });
+
     test('uninstallModel deletes the OPFS file, and only its own', () async {
       await _installLlm(_url([1, 2, 3]), '${_mark}_a.litertlm');
       await _installLlm(_url([4, 5, 6]), '${_mark}_b.litertlm');
@@ -2168,15 +2206,21 @@ void main() {
 
       await restart(WebStorageMode.streaming);
       _failNextOpfsRemove();
-      await expectLater(
-        restoredPath(),
-        throwsA(
-          isA<StateError>().having(
-            (e) => e.message,
-            'message',
-            allOf(contains(name), contains('could not be deleted')),
-          ),
+      final (result, printed) = await printedBy(
+        () => restoredPath().then<Object>((p) => p, onError: (Object e) => e),
+      );
+      expect(
+        result,
+        isA<StateError>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains(name), contains('could not be deleted')),
         ),
+      );
+      expect(
+        printed.where((l) => l.contains('downloading it again')),
+        isEmpty,
+        reason: 'nothing was downloaded',
       );
       expect(_fetchCount(url.toJS), 1);
       expect(await _opfsBytes(name), 1);
@@ -2217,6 +2261,109 @@ void main() {
 
       expect(await restoredPath(), 'opfs://$name', reason: 'read again');
       expect(_fetchCount(url.toJS), 1);
+    });
+
+    // This tab's spec of [name] is [url]'s; another tab installed the name
+    // again from [other], with [size] bytes at the same location. The first
+    // load is refused and reads the other tab's record.
+    Future<void> installedAgainFrom(
+      String name,
+      String url,
+      String other,
+      int size,
+    ) async {
+      await storedElsewhere(name, other, size);
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            contains('uninstalled or installed again'),
+          ),
+        ),
+      );
+    }
+
+    Matcher refusedFor(String name, String url, String other) => throwsA(
+      isA<StateError>().having(
+        (e) => e.message,
+        'message',
+        allOf(contains(name), contains('installed from $other, not $url')),
+      ),
+    );
+
+    test('a record of another URL under the name is not downloaded over with '
+        'this spec\'s bytes', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([158, 159, 160]);
+      final other = _url([161, 162, 163, 164, 165]);
+      const name = '${_mark}_opfs_other_url.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      await _opfsRemove(name.toJS).toDart;
+      await installedAgainFrom(name, url, other, 5);
+      await expectLater(restoredPath(), refusedFor(name, url, other));
+      expect(_fetchCount(url.toJS), 1);
+      expect(_fetchCount(other.toJS), 0);
+      expect(await _inOpfs(name), isFalse);
+    });
+
+    test('a whole OPFS file of another URL under the name is not handed to '
+        'this spec', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([166, 167, 168]);
+      final other = _url([169, 170, 171, 172, 173]);
+      const name = '${_mark}_opfs_other_whole.litertlm';
+      await _installLlm(url, name);
+
+      await restart(WebStorageMode.streaming);
+      await _opfsWrite(name.toJS, Uint8List(5).toJS).toDart;
+      await installedAgainFrom(name, url, other, 5);
+      await expectLater(restoredPath(), refusedFor(name, url, other));
+      expect(await _opfsBytes(name), 5, reason: 'the other tab\'s file');
+      expect(_fetchCount(url.toJS), 1);
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+    });
+
+    test('a download again whose size cannot be read keeps no copy and no '
+        'URL', () async {
+      await start(WebStorageMode.streaming);
+      final url = _url([174, 175, 176]);
+      const name = '${_mark}_opfs_restore_unsized.litertlm';
+      await _installLlm(url, name);
+      await _opfsWrite(name.toJS, Uint8List(0).toJS).toDart;
+
+      await restart(WebStorageMode.streaming);
+      // Read before the lock and under it; the read after the download
+      // fails.
+      _failGetFileAfter(2);
+      await expectLater(
+        restoredPath(),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(name), contains('getFile failed')),
+          ),
+        ),
+      );
+      expect(_fetchCount(url.toJS), 2, reason: 'downloaded again');
+      expect(await _inOpfs(name), isFalse);
+      expect(
+        (ServiceRegistry.instance.fileSystemService as WebFileSystemService)
+            .getUrl(name),
+        isNull,
+      );
+      final record = await ServiceRegistry.instance.modelRepository.loadModel(
+        name,
+      );
+      expect(record!.sizeBytes, 3, reason: 'the recorded size is kept');
     });
 
     test('a streaming download again that fails leaves no OPFS file', () async {

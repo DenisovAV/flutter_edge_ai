@@ -1,3 +1,6 @@
+## Unreleased
+- Android: a model that finished downloading while the app was closed is not downloaded again if the app is killed once more before installing it (#873).
+
 ## 2.9.7
 - A Cache API web model near 500 MiB or larger loads right after Chrome starts.
 - `WebStorageMode.none` downloads a network model on every load, never an older cached copy.

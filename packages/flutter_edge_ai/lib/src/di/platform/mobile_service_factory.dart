@@ -73,47 +73,55 @@ V2Storage? createV2Storage({
   required AssetLoader assetLoader,
   required FileSystemService fileSystem,
   required bool coreDownloader,
-}) => NativeV2Storage(
-  store: SharedPreferencesInstallStateStore(),
-  legacy: legacy,
-  lane: lane,
-  openRoot: openV2Root,
-  fetch: (source, part, {cancelToken, onProgress}) => switch (source) {
-    NetworkSource() => network.fetchTo(
-      source,
-      part,
-      cancelToken: cancelToken,
-      onProgress: onProgress,
-    ),
-    AssetSource() => fetchAssetTo(
-      source,
-      part,
-      assetLoader: assetLoader,
-      fileSystem: fileSystem,
-      onProgress: onProgress,
-      cancelToken: cancelToken,
-    ),
-    BundledSource() || FileSource() => throw ArgumentError.value(
-      source,
-      'source',
-      'not installed by install storage v2 in this release',
-    ),
-  },
-  replay: () async =>
-      !coreDownloader ||
-      !Platform.isAndroid ||
-      await SmartDownloader.backgroundCompletions.reconcile(),
-  partIsHeld: (part) async => !coreDownloader
-      ? false
-      : await downloaderHoldsPart(
-          part,
-          taskIdFor: SmartDownloader.taskIdFor,
-          holds: SmartDownloader.backgroundCompletions.holds,
-          taskForId: FileDownloader().taskForId,
-        ),
-  forgetLegacy: (name) => forgetLegacyName(legacy, name),
-  legacyCopy: (name) => legacyCopyOf(legacy, name),
-);
+}) {
+  final store = SharedPreferencesInstallStateStore();
+  // A completion kept for the next install outlives the isolate (#873): the
+  // next start's replay restores it, and the sweep keeps its part.
+  if (coreDownloader && Platform.isAndroid) {
+    SmartDownloader.backgroundCompletions.attachStore(store);
+  }
+  return NativeV2Storage(
+    store: store,
+    legacy: legacy,
+    lane: lane,
+    openRoot: openV2Root,
+    fetch: (source, part, {cancelToken, onProgress}) => switch (source) {
+      NetworkSource() => network.fetchTo(
+        source,
+        part,
+        cancelToken: cancelToken,
+        onProgress: onProgress,
+      ),
+      AssetSource() => fetchAssetTo(
+        source,
+        part,
+        assetLoader: assetLoader,
+        fileSystem: fileSystem,
+        onProgress: onProgress,
+        cancelToken: cancelToken,
+      ),
+      BundledSource() || FileSource() => throw ArgumentError.value(
+        source,
+        'source',
+        'not installed by install storage v2 in this release',
+      ),
+    },
+    replay: () async =>
+        !coreDownloader ||
+        !Platform.isAndroid ||
+        await SmartDownloader.backgroundCompletions.reconcile(),
+    partIsHeld: (part) async => !coreDownloader
+        ? false
+        : await downloaderHoldsPart(
+            part,
+            taskIdFor: SmartDownloader.taskIdFor,
+            holds: SmartDownloader.backgroundCompletions.holds,
+            taskForId: FileDownloader().taskForId,
+          ),
+    forgetLegacy: (name) => forgetLegacyName(legacy, name),
+    legacyCopy: (name) => legacyCopyOf(legacy, name),
+  );
+}
 
 /// Core's 2.8 copy of [name] in [legacy] (never an app's `fromFile` file)
 /// and its record's source, when it is there at the recorded size and no

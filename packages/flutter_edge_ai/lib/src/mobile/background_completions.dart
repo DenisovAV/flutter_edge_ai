@@ -1,7 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/services/completed_downloads.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
@@ -22,10 +25,12 @@ final class BackgroundCompletion implements CompletedDownload {
     required this.statedBy,
   });
 
-  /// The URL the finished task downloaded. The task id is derived from the
-  /// target path alone (`computeTaskId`), so a completion for a path may come
-  /// from an earlier install of another source under the same name; this tells
-  /// the two apart.
+  /// The URL the finished task downloaded — for one restored from the store,
+  /// its [downloadSourceKey], which [sameDownloadSource] compares the same
+  /// way. The task id is derived from the target path alone
+  /// (`computeTaskId`), so a completion for a path may come from an earlier
+  /// install of another source under the same name; this tells the two
+  /// apart.
   final String url;
 
   /// The size of the whole file, as the final response stated it.
@@ -100,11 +105,18 @@ final class BackgroundCompletion implements CompletedDownload {
 /// or attach to in this isolate ([claim]): those reach their own download
 /// listener.
 ///
+/// With a store, each completion kept is also written to it, and the next
+/// isolate's [reconcile] restores it while its part is on disk at the size
+/// and modification time it had when kept: a model the app was killed
+/// before installing is not downloaded again on the start after. The entry
+/// goes when the completion is claimed or consumed, or when the restore
+/// finds its part gone or changed; there is no age limit. Without a store
+/// (tests, any platform but Android) they live in memory only.
+///
 /// Not covered: a host that calls `resumeFromBackground()` itself (the replay
 /// then goes to the host, and nothing is kept here); an update that a
 /// background engine of the host handles; and iOS, where core does not make
-/// the call. The completions live in memory, so they are gone with the
-/// isolate.
+/// the call.
 ///
 /// Internal to core.
 final class BackgroundCompletions {
@@ -114,11 +126,31 @@ final class BackgroundCompletions {
     required this._group,
     this._replayWaitLimit = const Duration(seconds: 30),
     this._lookupWaitLimit = const Duration(seconds: 10),
+    this._store,
+    this._partPathOf = _filePathOf,
   });
 
   final Stream<TaskUpdate> Function() _updates;
   final Future<void> Function() _resume;
   final String _group;
+
+  /// Where kept completions are written for the next isolate: given to the
+  /// constructor, or attached by core's wiring ([attachStore]).
+  InstallStateStore? _store;
+
+  /// The path of the file a finished task wrote: its part.
+  final Future<String> Function(Task task) _partPathOf;
+
+  static Future<String> _filePathOf(Task task) => task.filePath();
+
+  /// The prefix of the store keys, each followed by its task id.
+  static const String storeKeyPrefix = 'bgc_';
+
+  static String _storeKey(String taskId) => '$storeKeyPrefix$taskId';
+
+  /// The store's writes and its one restore, in the order they were asked:
+  /// a claim or consume after a keep removes what the keep wrote.
+  Future<void> _storeTail = Future<void>.value();
 
   /// How long [lookUp] waits for the replay before it gives up on the
   /// evidence and lets the file be downloaded. Long, because giving up costs
@@ -170,6 +202,9 @@ final class BackgroundCompletions {
       // or other I/O delivers the replay too late for the install that is
       // waiting for it (see `SmartDownloader.configureDownloadUpdatesStream`).
       await Future<void>.delayed(Duration.zero);
+      // Before it answers: the start's recovery then asks [holds] about a
+      // restored part, and keeps it.
+      await _queueStore(_restore);
       return true;
     } catch (error, stackTrace) {
       warnInRelease(
@@ -208,7 +243,7 @@ final class BackgroundCompletions {
   /// install's [consume] does nothing — and later ones are not kept.
   void claim(String taskId) {
     _claimed.add(taskId);
-    _byTaskId.remove(taskId);
+    if (_byTaskId.remove(taskId) != null) _forget(taskId);
   }
 
   /// The last download listener for [taskId] stopped before it saw its task
@@ -229,7 +264,19 @@ final class BackgroundCompletions {
   /// when it is still the very completion kept for [taskId]: a claim since
   /// dropped it already, and a newer one kept since stays.
   void consume(String taskId, CompletedDownload completion) {
-    if (identical(_byTaskId[taskId], completion)) _byTaskId.remove(taskId);
+    if (!identical(_byTaskId[taskId], completion)) return;
+    _byTaskId.remove(taskId);
+    _forget(taskId);
+  }
+
+  /// Core's wiring on Android (`mobile_service_factory`): [store] is the one
+  /// install storage v2 keeps its manifests in. A second call, or one on an
+  /// instance given a store, changes nothing. Completions kept before it are
+  /// not written; when [reconcile] has already run, the restore runs now.
+  void attachStore(InstallStateStore store) {
+    if (_store != null) return;
+    _store = store;
+    if (_reconciled != null) unawaited(_queueStore(_restore));
   }
 
   /// Whether a completion is kept for [taskId], from any URL: the install
@@ -239,6 +286,10 @@ final class BackgroundCompletions {
   /// Whether a stream is listened to now.
   @visibleForTesting
   bool get debugIsListening => _subscription != null;
+
+  /// Completes once every store write asked for so far has ended.
+  @visibleForTesting
+  Future<void> get debugStoreSettled => _storeTail;
 
   void _subscribe() {
     if (_subscribing) return;
@@ -293,11 +344,157 @@ final class BackgroundCompletions {
       update.responseHeaders,
     );
     if (total == null) return;
-    _byTaskId[task.taskId] = BackgroundCompletion(
+    final completion = BackgroundCompletion(
       url: task.url,
       totalBytes: total.bytes,
       statedBy: total.header,
     );
+    _byTaskId[task.taskId] = completion;
+    final store = _store;
+    if (store != null) {
+      unawaited(_queueStore(() => _write(store, task, completion)));
+    }
+  }
+
+  /// Runs [operation] after every store operation asked for before it.
+  /// Never throws: each operation warns of its own failures, and one that
+  /// throws anyway does not stop the ones after it.
+  Future<void> _queueStore(Future<void> Function() operation) =>
+      _storeTail = _storeTail
+          .then((_) => operation())
+          .catchError(
+            (Object error, StackTrace stackTrace) => warnInRelease(
+              'the install store of finished downloads failed '
+              '(${describeError(error)}).',
+              stackTrace,
+            ),
+          );
+
+  /// Writes [completion], kept for [task], to the store, with its part's
+  /// size and modification time — unless a claim or consume dropped it, or a
+  /// newer completion replaced it, meanwhile.
+  Future<void> _write(
+    InstallStateStore store,
+    Task task,
+    BackgroundCompletion completion,
+  ) async {
+    final taskId = task.taskId;
+    try {
+      final part = await _partPathOf(task);
+      final stat = await File(part).stat();
+      if (!identical(_byTaskId[taskId], completion)) return;
+      if (stat.type != FileSystemEntityType.file) return;
+      await store.put(
+        _storeKey(taskId),
+        jsonEncode({
+          'v': 1,
+          'source': downloadSourceKey(completion.url),
+          'total': completion.totalBytes,
+          'statedBy': completion.statedBy,
+          'part': part,
+          'size': stat.size,
+          'modified': stat.modified.microsecondsSinceEpoch,
+        }),
+      );
+    } catch (error, stackTrace) {
+      warnInRelease(
+        'keeping download $taskId, which finished while the app was closed, '
+        'for the next start failed (${describeError(error)}); it is kept for '
+        'this run only.',
+        stackTrace,
+      );
+    }
+  }
+
+  /// Removes what the store holds for [taskId].
+  void _forget(String taskId) {
+    final store = _store;
+    if (store == null) return;
+    unawaited(
+      _queueStore(() async {
+        try {
+          await store.remove(_storeKey(taskId));
+        } catch (error, stackTrace) {
+          warnInRelease(
+            'forgetting download $taskId in the install store failed '
+            '(${describeError(error)}).',
+            stackTrace,
+          );
+        }
+      }),
+    );
+  }
+
+  /// Brings back the completions an earlier isolate kept, while each one's
+  /// part is on disk at the size and modification time it had when kept.
+  /// One the replay has just delivered for the same task id stays (its own
+  /// write replaces the entry); the entry of a claimed id, of a part gone or
+  /// changed, or that cannot be read is removed.
+  Future<void> _restore() async {
+    final store = _store;
+    if (store == null) return;
+    final Map<String, String> entries;
+    try {
+      entries = await store.readPrefix(storeKeyPrefix);
+    } catch (error, stackTrace) {
+      warnInRelease(
+        'reading the downloads kept from an earlier start failed '
+        '(${describeError(error)}); they are downloaded again.',
+        stackTrace,
+      );
+      return;
+    }
+    for (final MapEntry(:key, :value) in entries.entries) {
+      final taskId = key.substring(storeKeyPrefix.length);
+      if (_byTaskId.containsKey(taskId)) continue;
+      final restored = _claimed.contains(taskId)
+          ? null
+          : await _restorable(value);
+      if (restored != null) {
+        _byTaskId[taskId] = restored;
+        continue;
+      }
+      try {
+        await store.remove(key);
+      } catch (error, stackTrace) {
+        warnInRelease(
+          'forgetting download $taskId in the install store failed '
+          '(${describeError(error)}).',
+          stackTrace,
+        );
+      }
+    }
+  }
+
+  /// The completion a store entry holds, when it is one this release wrote
+  /// and its part is unchanged; null otherwise.
+  static Future<BackgroundCompletion?> _restorable(String value) async {
+    try {
+      if (jsonDecode(value) case {
+        'v': 1,
+        'source': final String source,
+        'total': final int total,
+        'statedBy': final String statedBy,
+        'part': final String part,
+        'size': final int size,
+        'modified': final int modified,
+      }) {
+        final stat = await File(part).stat();
+        if (stat.type != FileSystemEntityType.file ||
+            stat.size != size ||
+            stat.modified.microsecondsSinceEpoch != modified) {
+          return null;
+        }
+        return BackgroundCompletion(
+          url: source,
+          totalBytes: total,
+          statedBy: statedBy,
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
   }
 
   /// The completion kept for [taskId] when a download of [url] may reuse its

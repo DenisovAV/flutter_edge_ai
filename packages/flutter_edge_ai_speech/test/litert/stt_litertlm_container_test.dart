@@ -591,6 +591,7 @@ void main() {
       String? tokenizerPath,
       bool realReader = false,
       Future<void> Function(File record)? beforeRecord,
+      Future<void> Function(File copy)? afterPlace,
     }) => resolveSttModelPath(
       modelPath: modelPath ?? container.path,
       tokenizerPath: tokenizerPath ?? tokenizer.path,
@@ -599,6 +600,7 @@ void main() {
       cacheDir: cache(),
       readInfo: realReader ? null : (_) async => bundle ?? whisperContainer,
       beforeRecord: beforeRecord,
+      afterPlace: afterPlace,
     );
 
     /// Writes [bytes] over [file], as a corrupting writer would, and moves
@@ -799,21 +801,48 @@ void main() {
                 isNot(contains('$sttContainerGraphType.tflite')),
                 reason: 'the record comes first',
               );
-              throw FileSystemException('No space left on device', record.path);
+              // A directory at the record's path: the real write fails.
+              await Directory(record.path).create();
             },
           ),
           throwsA(
             isA<FileSystemException>().having(
               (e) => e.message,
               'message',
-              allOf(
-                contains('could not copy the 128-byte model section'),
-                contains('No space left on device'),
-              ),
+              contains('could not copy the 128-byte model section'),
             ),
           ),
         );
         expect(cachedFiles(), isEmpty, reason: 'nothing left behind');
+      },
+    );
+
+    test(
+      'a failed load leaves a copy another load renamed over its own',
+      () async {
+        final copy = await resolve();
+        final dir = File(copy).parent.path;
+        await File(copy).delete();
+        await File('$dir/verified').delete();
+        // A directory where the record goes: its rename fails.
+        await Directory('$dir/verified/x').create(recursive: true);
+        final other = Uint8List.fromList(
+          bytes.sublist(128, 256).reversed.toList(),
+        );
+        await expectLater(
+          resolve(
+            afterPlace: (placed) async {
+              // Another load's copy, renamed over this load's: same length,
+              // another modification time.
+              final theirs = File('$dir/theirs');
+              await theirs.writeAsBytes(other);
+              await theirs.setLastModified(DateTime(2020));
+              await theirs.rename(placed.path);
+            },
+          ),
+          throwsA(isA<FileSystemException>()),
+        );
+        expect(await File(copy).readAsBytes(), other, reason: 'theirs is kept');
       },
     );
 

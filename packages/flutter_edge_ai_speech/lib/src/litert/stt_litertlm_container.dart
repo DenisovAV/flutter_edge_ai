@@ -508,8 +508,11 @@ void checkSttContainerTokens(
 /// place, in that order. A later load reuses the copy only while its length
 /// and modification time are the recorded ones. A record that cannot be
 /// written fails the load before the copy is in place, so nothing is left
-/// for a retry to make room around. A copy whose container is gone stays
-/// until any container loads, or the OS clears the cache.
+/// for a retry to make room around. A crash between the two renames still
+/// leaves a copy without its record: it stays until the next load of the
+/// container writes the copy again over it (needing room for a second copy
+/// while it does) or the directory is swept. A copy whose container is gone
+/// stays until any container loads, or the OS clears the cache.
 Future<String> resolveSttModelPath({
   required String modelPath,
   required String tokenizerPath,
@@ -518,6 +521,7 @@ Future<String> resolveSttModelPath({
   required Directory cacheDir,
   @visibleForTesting Future<BundleInfo> Function(String path)? readInfo,
   @visibleForTesting Future<void> Function(File record)? beforeRecord,
+  @visibleForTesting Future<void> Function(File copy)? afterPlace,
 }) async {
   if (!isSttContainerPath(modelPath)) return modelPath;
   checkSttContainerType(modelPath, type);
@@ -584,7 +588,7 @@ Future<String> resolveSttModelPath({
     );
     // The length and modification time of the copy this load put in place,
     // once it has.
-    (int, int)? placed;
+    _Stamp? placed;
     try {
       final from = container.path;
       final to = partial.path;
@@ -597,26 +601,22 @@ Future<String> resolveSttModelPath({
       final written = await _writeRecord(record, partial);
       await partial.rename(copy.path);
       placed = written;
+      await afterPlace?.call(copy);
       await record.rename('${dir.path}/$_verifiedFile');
     } on FileSystemException catch (e) {
       // A full disk, or (Windows) another writer's copy open under that
       // name: that writer's copy is used when it checks.
-      var good = false;
-      try {
-        good = await _isCopy(copy, graph);
-      } on FileSystemException {
-        // Reading the other copy failed too: report the write's error.
-      }
-      if (!good) {
+      if (!await _isCopy(copy, graph)) {
         // This load's copy, left without its record, is never reused:
-        // delete it, so a retry has its room. Only while it is still the
-        // one this load placed: another load's copy may be between its own
-        // two renames. (Windows keeps one a recognizer has open.)
+        // delete it, so a retry has its room. Not when its length and
+        // modification time are no longer the ones this load recorded:
+        // another load's copy may be between its own two renames. That
+        // narrows the race, it does not close it: a copy another load puts
+        // in place between this stat and the delete is deleted (that load
+        // then fails, or writes it again at its next load). Windows keeps
+        // a copy a recognizer has open.
         try {
-          final stat = await copy.stat();
-          if ((stat.size, stat.modified.microsecondsSinceEpoch) == placed) {
-            await copy.delete();
-          }
+          if (_stampOf(await copy.stat()) == placed) await copy.delete();
         } on FileSystemException {
           // Gone, or open.
         }
@@ -693,12 +693,21 @@ Future<void> _recordSource(Directory dir, File container) async {
 /// without it every later load writes the copy again, and fails where this
 /// one could not (a nearly full disk; on Windows, the copy open). Returns
 /// the length and modification time it recorded.
-Future<(int, int)> _writeRecord(File record, File partial) async {
-  final stat = await partial.stat();
-  final modified = stat.modified.microsecondsSinceEpoch;
-  await record.writeAsString('${stat.size}\n$modified\n', flush: true);
-  return (stat.size, modified);
+Future<_Stamp> _writeRecord(File record, File partial) async {
+  final stamp = _stampOf(await partial.stat());
+  await record.writeAsString(
+    '${stamp.size}\n${stamp.modifiedMicros}\n',
+    flush: true,
+  );
+  return stamp;
 }
+
+/// A file's length and modification time in microseconds: what a
+/// `verified` record holds.
+typedef _Stamp = ({int size, int modifiedMicros});
+
+_Stamp _stampOf(FileStat stat) =>
+    (size: stat.size, modifiedMicros: stat.modified.microsecondsSinceEpoch);
 
 /// Copies bytes [begin]..[end] of [from] to [to] and syncs [to] to disk, so
 /// a power loss after the rename cannot leave a copy of the right length

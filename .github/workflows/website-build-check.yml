@@ -71,6 +71,12 @@ jobs:
           CLAAT="$RUNNER_TEMP/claat" DOMAIN="https://flutteredge.ai" \
             tool/export_codelabs.sh
 
+      - name: Add the Cloudflare Web Analytics beacon to every page
+        # The same step the deploy runs; here it checks that every page built
+        # so far has one </body> to place the beacon in.
+        working-directory: website
+        run: python3 tool/inject_cf_beacon.py build/jaspr
+
       - name: Build Flutter web example (live demo at /try)
         working-directory: packages/flutter_edge_ai/example
         run: |

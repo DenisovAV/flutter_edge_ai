@@ -9,6 +9,7 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:background_downloader/background_downloader.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -19,6 +20,8 @@ import 'package:flutter_edge_ai/src/handlers/network_source_handler.dart';
 import 'package:flutter_edge_ai/src/infrastructure/in_memory_model_repository.dart';
 import 'package:flutter_edge_ai/src/infrastructure/platform_file_system_service.dart';
 import 'package:flutter_edge_ai/src/lifecycle/lifecycle_lane.dart';
+import 'package:flutter_edge_ai/src/mobile/background_completions.dart';
+import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
 import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/installation_draft.dart';
 import 'package:flutter_edge_ai/src/model_management/v2/v2_install.dart';
@@ -455,6 +458,57 @@ void main() {
     expect(manifest.files.single.sizeBytes, 1500);
     expect(completed.consumed, [part]);
     expect(File(installs('${draft.dir}/a.task')).lengthSync(), 1500);
+  });
+
+  test('a model that finished while the app was dead is still kept when the '
+      'app is killed again before installing it: the second start restores '
+      'the completion, and the sweep keeps its part', () async {
+    await store.put(rootSentinelKey, rootSentinelValue);
+    final part = put('${draft.dir}/a.task.part', 1500).path;
+    final finished = TaskStatusUpdate(
+      DownloadTask(
+        taskId: 'a',
+        url: 'https://example.invalid/a.task',
+        filename: 'a.task.part',
+        group: SmartDownloader.downloadGroup,
+      ),
+      TaskStatus.complete,
+      null,
+      null,
+      const {'content-length': '1500'},
+      200,
+    );
+
+    /// One start of the app over [store], with core's wiring: the replay
+    /// delivers [replay], and the recovery asks the completions whether
+    /// they hold the part (task id `a`).
+    Future<BackgroundCompletions> start(List<TaskUpdate> replay) async {
+      final updates = StreamController<TaskUpdate>.broadcast();
+      final completions = BackgroundCompletions(
+        updates: () => updates.stream,
+        resume: () async => replay.forEach(updates.add),
+        group: SmartDownloader.downloadGroup,
+        partPathOf: (_) async => part,
+      )..attachStore(store);
+      await recoverV2Installs(
+        installing: () => const {},
+        store: store,
+        lane: lane,
+        root: () async => temp.path,
+        replay: completions.reconcile,
+        partIsHeld: (path) async => path == part && completions.holds('a'),
+      );
+      await completions.debugStoreSettled;
+      return completions;
+    }
+
+    // The first start replays the finish; the app dies before the install.
+    expect((await start([finished])).holds('a'), isTrue);
+    expect(File(part).existsSync(), isTrue);
+
+    // The second start has nothing to replay.
+    expect((await start(const [])).holds('a'), isTrue);
+    expect(File(part).existsSync(), isTrue, reason: 'not swept');
   });
 }
 

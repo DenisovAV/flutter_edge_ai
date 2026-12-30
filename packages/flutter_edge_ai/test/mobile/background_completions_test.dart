@@ -6,12 +6,15 @@
 // wires it in (the stream, the task id, the startup reclaim, the registry) is
 // held by background_completions_wiring_test.dart.
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:background_downloader/background_downloader.dart';
 import 'package:fake_async/fake_async.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter_edge_ai/src/mobile/background_completions.dart';
 import 'package:flutter_edge_ai/src/mobile/smart_downloader.dart';
+import 'package:flutter_edge_ai/src/model_management/storage/install_state_store.dart';
 import 'package:flutter_edge_ai/src/utils/edge_ai_log.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -891,4 +894,292 @@ void main() {
       expect(statedTotalOf(304, {'content-length': '10'}), isNull);
     });
   });
+
+  // The follow-up to #873: a completion kept for the next install outlives
+  // the isolate, through the store install storage v2 keeps its manifests in.
+  group('kept in the store', () {
+    late Directory temp;
+    late File part;
+    late InMemoryInstallStateStore store;
+
+    setUp(() async {
+      temp = await Directory.systemTemp.createTemp('fea_bgc_store_');
+      part = File('${temp.path}/model.litertlm.part')
+        ..writeAsBytesSync(Uint8List(2048));
+      store = InMemoryInstallStateStore();
+    });
+
+    tearDown(() => temp.delete(recursive: true));
+
+    /// An isolate's completions over [store]: `resume` delivers [replay],
+    /// and every task's part is [part]. The store is attached, as core's
+    /// wiring does, unless [given] (then passed to the constructor).
+    BackgroundCompletions run(List<TaskUpdate> replay, {bool given = false}) {
+      final updates = StreamController<TaskUpdate>.broadcast();
+      final completions = BackgroundCompletions(
+        updates: () => updates.stream,
+        resume: () async => replay.forEach(updates.add),
+        group: _group,
+        store: given ? store : null,
+        partPathOf: (_) async => part.path,
+      );
+      if (!given) completions.attachStore(store);
+      return completions;
+    }
+
+    /// The first start after the download finished: the replay is kept and
+    /// written, then the app dies before the install.
+    Future<void> firstStart([List<TaskUpdate>? replay]) async {
+      final first = run(replay ?? [_complete()], given: true);
+      expect(await first.reconcile(), isTrue);
+      await first.debugStoreSettled;
+    }
+
+    test('a kept completion survives the isolate: the next start restores '
+        'it before it answers, and lookUp hands it out', () async {
+      await firstStart();
+      expect(store.snapshot.keys, ['bgc_model']);
+
+      final second = run(const []);
+      expect(await second.reconcile(), isTrue);
+      expect(second.holds('model'), isTrue);
+      final completion = await second.lookUp(
+        'model',
+        _url,
+        isActive: _inactive,
+      );
+      expect(completion, isNotNull);
+      expect(completion!.totalBytes, 2048);
+      expect(completion.statedBy, 'Content-Length');
+    });
+
+    test('the store holds the source key, never a signature; a refreshed '
+        'signed link still matches, another file does not', () async {
+      const signed =
+          'https://bucket.s3.amazonaws.com/model.litertlm'
+          '?X-Amz-Signature=old&X-Amz-Date=20261229T000000Z&v=2';
+      await firstStart([_complete(task: _task(url: signed))]);
+      expect(store.snapshot['bgc_model'], isNot(contains('X-Amz')));
+
+      final second = run(const []);
+      expect(
+        await second.lookUp(
+          'model',
+          'https://bucket.s3.amazonaws.com/model.litertlm'
+              '?v=2&X-Amz-Signature=new&X-Amz-Date=20261230T000000Z',
+          isActive: _inactive,
+        ),
+        isNotNull,
+      );
+      expect(
+        await second.lookUp(
+          'model',
+          'https://bucket.s3.amazonaws.com/model.litertlm?v=3',
+          isActive: _inactive,
+        ),
+        isNull,
+      );
+    });
+
+    test('consume removes the entry', () async {
+      await firstStart();
+      final second = run(const []);
+      final completion = await second.lookUp(
+        'model',
+        _url,
+        isActive: _inactive,
+      );
+      second.consume('model', completion!);
+      await second.debugStoreSettled;
+      expect(store.snapshot, isEmpty);
+      final third = run(const []);
+      expect(await third.reconcile(), isTrue);
+      expect(third.holds('model'), isFalse);
+    });
+
+    test('claim removes the entry, kept in this isolate or restored', () async {
+      final first = run([_complete()], given: true);
+      await first.reconcile();
+      first.claim('model');
+      await first.debugStoreSettled;
+      expect(store.snapshot, isEmpty);
+
+      await firstStart();
+      final second = run(const []);
+      await second.reconcile();
+      second.claim('model');
+      await second.debugStoreSettled;
+      expect(store.snapshot, isEmpty);
+    });
+
+    test('an id claimed before the restore is not restored, and its entry '
+        'goes', () async {
+      await firstStart();
+      final second = run(const [])..claim('model');
+      await second.reconcile();
+      await second.debugStoreSettled;
+      expect(second.holds('model'), isFalse);
+      expect(store.snapshot, isEmpty);
+    });
+
+    test('a part gone, or of another size or modification time, is not '
+        'restored, and its entry goes', () async {
+      for (final change in <void Function()>[
+        () => part.deleteSync(),
+        () => part.writeAsBytesSync(Uint8List(1), mode: FileMode.append),
+        () => part.setLastModifiedSync(
+          part.lastModifiedSync().subtract(const Duration(minutes: 1)),
+        ),
+      ]) {
+        if (!part.existsSync()) part.writeAsBytesSync(Uint8List(2048));
+        await firstStart();
+        change();
+        final second = run(const []);
+        expect(await second.reconcile(), isTrue);
+        await second.debugStoreSettled;
+        expect(second.holds('model'), isFalse);
+        expect(store.snapshot, isEmpty);
+      }
+    });
+
+    test('an entry this release cannot read goes', () async {
+      await store.put('bgc_model', '{"v":2}');
+      await store.put('bgc_other', 'not json');
+      final second = run(const []);
+      await second.reconcile();
+      await second.debugStoreSettled;
+      expect(second.holds('model'), isFalse);
+      expect(store.snapshot, isEmpty);
+    });
+
+    test('a completion the replay delivers wins over the stored one for the '
+        'same id', () async {
+      await firstStart();
+      final second = run([
+        _complete(headers: const {'content-length': '4096'}),
+      ]);
+      await second.reconcile();
+      await second.debugStoreSettled;
+      final completion = await second.lookUp(
+        'model',
+        _url,
+        isActive: _inactive,
+      );
+      expect(completion!.totalBytes, 4096);
+    });
+
+    test('a store that fails to write keeps the completion for this run, '
+        'and says so', () async {
+      final updates = StreamController<TaskUpdate>.broadcast();
+      final completions = BackgroundCompletions(
+        updates: () => updates.stream,
+        resume: () async => updates.add(_complete()),
+        group: _group,
+        store: _FailingStore(),
+        partPathOf: (_) async => part.path,
+      );
+      final lines = await _printed(() async {
+        await completions.reconcile();
+        await completions.debugStoreSettled;
+      });
+      expect(completions.holds('model'), isTrue);
+      expect(lines, [contains('kept for this run only')]);
+    });
+
+    test('a completion kept, or an id claimed, while the restore checks the '
+        'part is not overwritten by the stored entry', () async {
+      for (final claim in [true, false]) {
+        await firstStart();
+        final updates = StreamController<TaskUpdate>.broadcast();
+        final checking = Completer<void>();
+        final checked = Completer<void>();
+        await IOOverrides.runZoned(
+          () async {
+            final second = BackgroundCompletions(
+              updates: () => updates.stream,
+              resume: () async {},
+              group: _group,
+              store: store,
+              partPathOf: (_) async => part.path,
+            );
+            final answered = second.reconcile();
+            await checking.future;
+            if (claim) {
+              second.claim('model');
+            } else {
+              updates.add(_complete(headers: const {'content-length': '4096'}));
+              await Future<void>.delayed(Duration.zero);
+            }
+            checked.complete();
+            expect(await answered, isTrue);
+            await second.debugStoreSettled;
+            if (claim) {
+              expect(second.holds('model'), isFalse);
+              expect(store.snapshot, isEmpty);
+            } else {
+              final completion = await second.lookUp(
+                'model',
+                _url,
+                isActive: _inactive,
+              );
+              expect(completion!.totalBytes, 4096);
+            }
+          },
+          // Holds the restore inside its await on the part's stat.
+          stat: (path) async {
+            if (!checking.isCompleted) checking.complete();
+            await checked.future;
+            return Zone.root.run(() => FileStat.stat(path));
+          },
+        );
+        await store.remove('bgc_model');
+      }
+    });
+
+    test('a store that cannot be read answers like a failed replay: the '
+        'startup sweep does not run', () async {
+      final updates = StreamController<TaskUpdate>.broadcast();
+      final completions = BackgroundCompletions(
+        updates: () => updates.stream,
+        resume: () async {},
+        group: _group,
+        store: _UnreadableStore(),
+        partPathOf: (_) async => part.path,
+      );
+      final lines = await _printed(() async {
+        expect(await completions.reconcile(), isFalse);
+      });
+      expect(lines, [contains('cleanup of partial downloads is skipped')]);
+    });
+  });
+}
+
+final class _UnreadableStore implements InstallStateStore {
+  @override
+  Future<String?> read(String key) async => null;
+
+  @override
+  Future<Map<String, String>> readPrefix(String prefix) async =>
+      throw const FileSystemException('unreadable');
+
+  @override
+  Future<void> put(String key, String value) async {}
+
+  @override
+  Future<void> remove(String key) async {}
+}
+
+final class _FailingStore implements InstallStateStore {
+  @override
+  Future<String?> read(String key) async => null;
+
+  @override
+  Future<Map<String, String>> readPrefix(String prefix) async => const {};
+
+  @override
+  Future<void> put(String key, String value) async =>
+      throw InstallStateWriteException(key, 'refused');
+
+  @override
+  Future<void> remove(String key) async {}
 }

@@ -100,6 +100,13 @@
     "</tools>",
     "<img>",
     "</img>",
-    "<IMG_CONTEXT>"
+    "<IMG_CONTEXT>",
+    "<|python_tag|>",
+    "<image>",
+    "<video>",
+    "<fake_token_around_image>",
+    "<global-img>",
+    "<escape>",
+    "<image_soft_token>"
   ]
 }

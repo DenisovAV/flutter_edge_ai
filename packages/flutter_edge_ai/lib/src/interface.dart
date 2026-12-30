@@ -1058,9 +1058,11 @@ abstract base class InferenceModel {
   /// `DeciderInputTooLongException` (its `maxInputTokens` and
   /// `actualTokens`): it is never truncated.
   ///
-  /// A state, question or option that contains a chat-template control
-  /// marker (for example `<s>` or `<think>`) is refused with [ArgumentError],
-  /// so escape or remove such text first.
+  /// Each `choose` refuses a state that contains a chat-template control
+  /// marker (for example `<s>` or `<think>`) with [ArgumentError]: escape or
+  /// remove such text first. A model file whose question or options carry
+  /// one is a decision this release does not read
+  /// ([DeciderUnsupportedException]).
   ///
   /// A close of the model that starts while this runs waits for it, up to
   /// the engine's next scoring call, which a closing model refuses.

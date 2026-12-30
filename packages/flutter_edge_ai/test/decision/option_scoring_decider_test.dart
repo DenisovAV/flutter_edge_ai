@@ -33,7 +33,7 @@ const _contractSha256 =
 
 /// The reserved template markers shared with litetune, pinned by their digest.
 const _controlTextSha256 =
-    '950cee22eb8eda0075c4b36d1f472d00be22a0c0ab3fc404f7ebd4efdae1940e';
+    '60343fd2d8b618494e422d124566c1a61b3cc5f7db6a29718a443b19b3058a07';
 
 /// The marker that closes a turn (or a call) in each family's template.
 const _turnClosingMarkers = [
@@ -58,6 +58,13 @@ const _familyMarkers = [
   '<img>',
   '</img>',
   '<IMG_CONTEXT>',
+  '<|python_tag|>',
+  '<image>',
+  '<video>',
+  '<fake_token_around_image>',
+  '<global-img>',
+  '<escape>',
+  '<image_soft_token>',
 ];
 
 const _emotionIds = ['sadness', 'joy', 'love', 'anger', 'fear', 'surprise'];

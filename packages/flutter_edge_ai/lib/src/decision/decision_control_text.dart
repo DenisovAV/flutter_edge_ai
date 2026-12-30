@@ -6,6 +6,11 @@
 /// `decision-control-text-v1.json` (`decisions.CONTROL_TEXT`). A state, a
 /// question or an option carrying one is refused: it would change the
 /// prompt's structure, which the model was never trained on.
+///
+/// An entry is a string that is one token in some family's tokenizer and
+/// that the family's chat template or processor writes as structure: a turn
+/// or a role, BOS, EOS or padding, thinking, a tool call or a tool response,
+/// or media. Ordinary words and grounding output tokens are not listed.
 const decisionControlText = [
   '<start_of_turn>',
   '<|turn>',
@@ -107,6 +112,13 @@ const decisionControlText = [
   '<img>',
   '</img>',
   '<IMG_CONTEXT>',
+  '<|python_tag|>',
+  '<image>',
+  '<video>',
+  '<fake_token_around_image>',
+  '<global-img>',
+  '<escape>',
+  '<image_soft_token>',
 ];
 
 /// The first entry of [decisionControlText] that [text] contains, or null.

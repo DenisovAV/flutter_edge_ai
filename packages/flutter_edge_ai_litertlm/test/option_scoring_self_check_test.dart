@@ -55,12 +55,14 @@ final class _Engine {
   List<double> Function(String prompt, List<String> tokens) inRun =
       (prompt, tokens) => [for (final t in tokens) _base[t] ?? -1.5];
   PreferredBackend? backend = PreferredBackend.cpu;
+  bool sessionPerTarget = false;
   final runs = <List<String>>[];
   final runPrompts = <String>[];
 
   Future<void> check([List<String> targets = const ['sad', 'joy', 'love']]) =>
       liteRtLmScoringSelfCheck(
         backend: backend,
+        sessionPerTarget: sessionPerTarget,
         targets: targets,
         tokenize: (text) async => tokens[text] ?? const [],
         detokenize: (ids) async => ids.map((id) => pieces[id] ?? '?').join(),
@@ -294,6 +296,19 @@ void main() {
       await expectLater(engine.check(), _refusing('rewinding'));
     },
   );
+
+  test('with a session per target, a target that scores otherwise after the '
+      'sessions before it is refused, and the refusal says so', () async {
+    final engine = _Engine()
+      ..sessionPerTarget = true
+      ..inRun = (prompt, tokens) => [
+        for (var i = 0; i < tokens.length; i++) i == 0 ? -1.5 : -1.6,
+      ];
+    await expectLater(
+      engine.check(),
+      _refusing('the sessions before a target\'s own change its scores'),
+    );
+  });
 
   test('the other order alone differing is refused too', () async {
     final engine = _Engine()

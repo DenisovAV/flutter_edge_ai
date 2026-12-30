@@ -1,5 +1,6 @@
 ## 1.26.0
 - Native tool calls for the measured Qwen3.5 0.8B, Qwen2.5 1.5B and LFM2/LFM2.5 builds.
+- `createDecider` on a LiteTune `fresh_engine` decision (LFM2, Qwen 3.5) scores each option in a fresh session.
 
 ## 1.25.2
 - `LiteRtLmModels.qwen3_5_2b.int8CompositeV0200`: Qwen3.5 2B for the GPU (#1059).

@@ -493,9 +493,12 @@ final answer = await decider.choose(
 `question:`, which its `contract.json` and the section carry, and the
 `fromModel()` calibration.
 
-The section also records how LiteTune scored the options (`method`). `rewind` is
-what `createDecider` does; a file with `fresh_engine`, LiteTune's method for
-Qwen 3.5, is refused by name.
+The section also records how LiteTune scored the options (`method`), and
+`createDecider` scores them the same way. With `rewind` it prefills the prompt
+once and rewinds to it after each option. With `fresh_engine`, LiteTune's method
+for LFM2 and Qwen 3.5, whose state a rewind does not restore, it scores each
+option in a fresh session of its own on the loaded engine, which scores it as an
+engine of its own does. LiteRT-LM refuses a `rewind` decision on such a model.
 
 The call must match the decision, because the temperature and the threshold
 mean nothing for another question or another option list:

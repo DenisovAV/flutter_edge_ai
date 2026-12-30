@@ -417,7 +417,7 @@ same. It is a bigger download — 2.59 GB against 0.6 GB — and on a phone it
 wants 6 GB of RAM or more. On the web the app already needs no token — `_model`
 picks `gemma4Web` for you, and that repository is ungated as well.
 
-A token belongs on the command line, never in source control. `String.fromEnvironment` reads it at compile time and the value never enters a file you might commit. The plugin attaches it only to URLs whose host contains `huggingface.co`, so a token set once does not ride along to the other hosts your app downloads from. (That test is a substring match, so treat it as a convenience rather than a security boundary.)
+A token belongs on the command line, never in source control. `String.fromEnvironment` reads it at compile time and the value never enters a file you might commit. The plugin attaches it only to URLs on `huggingface.co` or a subdomain of it, so a token set once does not ride along to the other hosts your app downloads from. A token you pass on the source itself (`token:`) goes to whatever host that URL names.
 
 ### Download it
 

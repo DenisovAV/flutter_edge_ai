@@ -101,3 +101,18 @@ String _withoutQuery(String url) {
     path: uri.path,
   ).toString();
 }
+
+/// Whether [url] is on Hugging Face over HTTPS, so core attaches the token
+/// passed to `FlutterEdgeAi.initialize(huggingFaceToken:)` to it: its scheme
+/// is `https` and its host is `huggingface.co` or ends in `.huggingface.co`.
+/// A host that only contains the name (`huggingface.co.example.com`,
+/// `myhuggingface.co`) does not get it, nor does a plain `http` URL, whose
+/// header anyone on the path could read, nor a URL that does not parse.
+///
+/// Internal to core.
+bool isHuggingFaceUrl(String url) {
+  final uri = Uri.tryParse(url);
+  if (uri == null || uri.scheme != 'https') return false;
+  final host = uri.host;
+  return host == 'huggingface.co' || host.endsWith('.huggingface.co');
+}

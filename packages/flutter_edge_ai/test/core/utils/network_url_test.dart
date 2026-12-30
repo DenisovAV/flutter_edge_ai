@@ -1,5 +1,6 @@
 // #873: which URLs a finished download may stand for (sameDownloadSource), and
-// how core prints one (urlForLog).
+// how core prints one (urlForLog); which URLs get the Hugging Face token
+// (isHuggingFaceUrl).
 import 'package:flutter_edge_ai/src/utils/network_url.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -84,6 +85,64 @@ void main() {
         'not a url?token=secret',
       ]) {
         expect(urlForLog(url), isNot(contains('secret')), reason: url);
+      }
+    });
+  });
+
+  group('isHuggingFaceUrl', () {
+    test('huggingface.co and its subdomains', () {
+      for (final url in [
+        'https://huggingface.co/org/repo/resolve/main/model.litertlm',
+        'https://HuggingFace.co/org/repo/resolve/main/model.litertlm',
+        'https://cdn-lfs.huggingface.co/repos/ab/cd/model.bin',
+        'https://cdn-lfs-us-1.huggingface.co/repos/ab/cd/model.bin',
+        'HTTPS://huggingface.co:443/org/repo/resolve/main/m.bin',
+      ]) {
+        expect(isHuggingFaceUrl(url), isTrue, reason: url);
+      }
+    });
+
+    test('a URL that is not https gets no token, on any Hugging Face host', () {
+      for (final url in [
+        'http://huggingface.co/org/repo/resolve/main/model.litertlm',
+        'http://huggingface.co:443/org/repo/resolve/main/m.bin',
+        'http://cdn-lfs.huggingface.co/repos/ab/cd/model.bin',
+        'ws://huggingface.co/org/repo',
+        'huggingface.co/org/repo/resolve/main/model.litertlm',
+      ]) {
+        expect(isHuggingFaceUrl(url), isFalse, reason: url);
+      }
+    });
+
+    test('a host that only contains the name is not Hugging Face', () {
+      for (final url in [
+        'https://huggingface.co.example.com/org/repo/m.bin',
+        'https://myhuggingface.co/org/repo/m.bin',
+        'https://nothuggingface.co/org/repo/m.bin',
+        'https://huggingface.co.evil.com/org/repo/m.bin',
+        'https://huggingface.com/org/repo/m.bin',
+        'https://example.com/huggingface.co/m.bin',
+        'https://example.com/m.bin?mirror=huggingface.co',
+        'https://huggingface.co@example.com/m.bin',
+        'https://example.com#huggingface.co',
+        'not a url huggingface.co',
+        '',
+      ]) {
+        expect(isHuggingFaceUrl(url), isFalse, reason: url);
+      }
+    });
+
+    // A download from huggingface.co is redirected to a signed link on these
+    // hosts (`us.aws.cdn.hf.co/xet-bridge-us/…?X-Amz-…`, 2026-12-29), which
+    // needs no token; none was sent to them before either.
+    test('the redirect hosts of a download do not get the token', () {
+      for (final url in [
+        'https://us.aws.cdn.hf.co/xet-bridge-us/abc?X-Amz-Signature=x',
+        'https://cas-bridge.xethub.hf.co/xet-bridge-us/abc?X-Amz-Signature=x',
+        'https://cdn-lfs.hf.co/repos/ab/cd/model.bin',
+        'https://hf.co/org/repo/resolve/main/m.bin',
+      ]) {
+        expect(isHuggingFaceUrl(url), isFalse, reason: url);
       }
     });
   });

@@ -2023,6 +2023,27 @@ void main() {
       expect(_lastAuthorization(url.toJS)?.toDart, 'Bearer $token');
     });
 
+    test('the download again sends no initialize token to a host that only '
+        'contains huggingface.co', () async {
+      const token = 'hf_restore_test';
+      await start(WebStorageMode.cacheApi);
+      await restart(WebStorageMode.cacheApi, huggingFaceToken: token);
+      const url =
+          'https://huggingface.co.evil.test/a/resolve/main/${_mark}_evil.litertlm';
+      _serve(url.toJS, Uint8List.fromList([116, 117]).toJS);
+      const name = '${_mark}_evil.litertlm';
+      await _installLlm(url, name);
+      expect(_lastAuthorization(url.toJS), isNull, reason: 'the install');
+      await evict(url);
+
+      await restart(WebStorageMode.cacheApi, huggingFaceToken: token);
+      final path = await restoredPath();
+
+      expect(path, startsWith('blob:'));
+      expect(_fetchCount(url.toJS), 2);
+      expect(_lastAuthorization(url.toJS), isNull, reason: 'the restore');
+    });
+
     test('a streaming model whose OPFS file is there is opened from OPFS, '
         'with no download', () async {
       await start(WebStorageMode.streaming);

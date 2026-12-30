@@ -192,11 +192,15 @@ Future<void> serveGenAiSttWorker(
   engine.close();
 }
 
-/// [e]'s own message, without the `Unsupported operation:` or `Bad state:`
-/// prefix its `toString` adds: the main side wraps it in the same type again.
+/// [e]'s own message, without the `Invalid argument(s):`, `Unsupported
+/// operation:` or `Bad state:` prefix its `toString` adds: the main side
+/// wraps it in the same type again. An error whose `toString` says more than
+/// its message (a [RangeError]'s bounds, an argument's name or value) or
+/// that has none keeps its whole `toString`.
 String _errorText(Object e) => switch (e) {
-  ArgumentError(:final message) => '$message',
-  UnsupportedError(:final message) => '$message',
+  ArgumentError(:final message?) when '$e' == 'Invalid argument(s): $message' =>
+    '$message',
+  UnsupportedError(:final message?) => message,
   StateError(:final message) => message,
   _ => '$e',
 };

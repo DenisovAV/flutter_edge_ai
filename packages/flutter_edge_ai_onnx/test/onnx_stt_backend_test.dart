@@ -744,6 +744,19 @@ void main() {
             ),
           ),
         );
+        // A CPU attempt runs no probe, and is refused the same.
+        await expectLater(
+          GenAiSttClient(
+            workerEntry: _englishOnlyEntry,
+          ).load('/m', providers: const [], probe: false),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              startsWith('The Whisper folder /m is English-only'),
+            ),
+          ),
+        );
         // A multilingual one loads, probe included.
         final client = GenAiSttClient(workerEntry: _scriptedEntry);
         await client.load('/m', providers: const [], probe: true);
@@ -780,7 +793,31 @@ void main() {
       expect((await client.transcribe(Uint8List(0), 'capped')).capped, isTrue);
       await expectLater(
         client.transcribe(Uint8List(0), 'argument'),
-        throwsArgumentError,
+        throwsA(
+          isA<ArgumentError>().having((e) => e.message, 'message', 'bad'),
+        ),
+      );
+      // What a RangeError or ArgumentError.value says beyond its message
+      // crosses the isolate with it.
+      await expectLater(
+        client.transcribe(Uint8List(0), 'range'),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            allOf(contains('index'), contains('0..3'), contains('5')),
+          ),
+        ),
+      );
+      await expectLater(
+        client.transcribe(Uint8List(0), 'value'),
+        throwsA(
+          isA<ArgumentError>().having(
+            (e) => '${e.message}',
+            'message',
+            allOf(contains('language'), contains('xx'), contains('unknown')),
+          ),
+        ),
       );
       await expectLater(
         client.transcribe(Uint8List(0), 'state'),
@@ -845,6 +882,8 @@ final class _ScriptedEngine implements GenAiSttEngine {
 
   String _transcribe(Uint8List wav, String prompt) => switch (prompt) {
     'argument' => throw ArgumentError('bad'),
+    'range' => throw RangeError.range(5, 0, 3, 'index'),
+    'value' => throw ArgumentError.value('xx', 'language', 'unknown'),
     'state' => throw StateError('bad'),
     'exit' => Isolate.exit(),
     _ =>

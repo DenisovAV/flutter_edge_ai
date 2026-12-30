@@ -740,21 +740,25 @@ every spec. Without it registered, LiteRT refuses such a folder by name.
   there, said once per recognizer with a WARNING, and a character the cut
   splits becomes U+FFFD, as on LiteRT. A clip is cut to its first 30 s and
   never padded (ORT-GenAI's audio processor pads; padding it in Dart changed
-  6 of 40 transcripts). Scores with a NaN fail the transcription with
-  `StateError` instead of returning a made-up transcript.
+  6 of 40 transcripts). Scores with a NaN or an infinity, or -infinity on
+  every token, fail the transcription with `StateError` instead of
+  returning a made-up transcript.
 - **Language**: the `language` setter refuses a code that is not bare
   lowercase (`de`, `yue`; never `de-DE`); a well-formed code the tokenizer
   lacks fails that `transcribe` call with `ArgumentError`. An English-only
   (`.en`) checkpoint, whose tokenizer gives `<|startoftranscript|>` an id
-  other than 50258, is refused at load with `UnsupportedError`, before any
-  backend runs.
+  other than 50258, is refused at load with `UnsupportedError`, before the
+  load probe, and no other backend is tried.
 - **Backends**: the folder's own. A `cpu-*` export runs on the CPU, a
   `webgpu-*` export on WebGPU, where a load also runs a two-token transcription
   of a test clip, so a GPU that cannot run the model fails at load. ORT-GenAI
   0.20 sets the decoder's providers only, so an export never moves between
   backends: `gpu` on a CPU export runs the CPU (refused with
   `backendFallback: false`), `cpu` on a WebGPU export is refused, and a folder
-  whose encoder and decoder declare different providers is refused.
+  whose encoder and decoder declare different providers is refused. An
+  encoder with no `session_options` follows the decoder, so a CPU folder
+  whose encoder declares none is tried on WebGPU first when the backend is
+  unset, and the load probe decides.
 - **Hosts**: macOS arm64 (CPU and WebGPU), where 40 Swahili clips gave the
   transcripts of Python onnxruntime-genai with litetune's decode, token for
   token, for fp32, int8 and int4 exports on both. Every other host is refused

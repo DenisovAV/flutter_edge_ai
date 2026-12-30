@@ -99,7 +99,8 @@ void checkWhisperMultilingual(int startId, String modelDir) {
 /// The greedy next token from [logits] (the vocabulary's scores for the
 /// next position): no id above [endId], and at the [first] step neither
 /// [spaceId] nor [endId].
-/// A NaN or +infinity among those ids is a [StateError].
+/// A NaN or +infinity among those ids, or -infinity on all of them, is a
+/// [StateError].
 int pickWhisperToken(
   Float32List logits, {
   required int endId,
@@ -127,6 +128,13 @@ int pickWhisperToken(
   }
   if (best < 0) {
     throw StateError('Whisper logits of ${logits.length} ids leave no token');
+  }
+  // Every candidate at -infinity would pick id 0 the same way.
+  if (bestScore == double.negativeInfinity) {
+    throw StateError(
+      'Whisper logits are -infinity on every id it may pick: the model '
+      'produced no usable scores',
+    );
   }
   return best;
 }

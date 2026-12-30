@@ -108,7 +108,7 @@ void main() {
 
   final enFolder = _env('ONNX_STT_EN_FOLDER');
   test(
-    'an English-only tokenizer is refused at load, before any backend runs',
+    'an English-only tokenizer is refused at load, before the load probe',
     skip: skip ?? (enFolder == null ? 'set ONNX_STT_EN_FOLDER' : null),
     () async {
       final said = <String>[];

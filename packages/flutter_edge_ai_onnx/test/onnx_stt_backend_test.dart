@@ -209,19 +209,36 @@ void main() {
       );
     });
 
-    test('a NaN or +infinity the decoder could pick is refused', () {
-      for (final bad in [double.nan, double.infinity]) {
-        final v = Float32List(12)..[3] = bad;
+    test(
+      'a NaN or infinity the decoder could pick, or -infinity on all, is refused',
+      () {
+        for (final bad in [double.nan, double.infinity]) {
+          final v = Float32List(12)..[3] = bad;
+          expect(
+            () => pickWhisperToken(v, endId: 8, spaceId: 2, first: false),
+            throwsStateError,
+            reason: '$bad',
+          );
+        }
+        // -infinity on every candidate would pick id 0 the same way.
+        final allNegative = Float32List(12)
+          ..fillRange(0, 9, double.negativeInfinity);
         expect(
-          () => pickWhisperToken(v, endId: 8, spaceId: 2, first: false),
+          () =>
+              pickWhisperToken(allNegative, endId: 8, spaceId: 2, first: false),
           throwsStateError,
-          reason: '$bad',
         );
-      }
-      // Above the end token it is never read.
-      final above = Float32List(12)..[11] = double.nan;
-      expect(pickWhisperToken(above, endId: 8, spaceId: 2, first: false), 0);
-    });
+        // One finite candidate is enough.
+        allNegative[5] = -3;
+        expect(
+          pickWhisperToken(allNegative, endId: 8, spaceId: 2, first: false),
+          5,
+        );
+        // Above the end token it is never read.
+        final above = Float32List(12)..[11] = double.nan;
+        expect(pickWhisperToken(above, endId: 8, spaceId: 2, first: false), 0);
+      },
+    );
 
     test('no id above the end token, at any step', () {
       final v = scores({11: 9, 3: 1});
@@ -634,7 +651,12 @@ void main() {
             print: (_, _, _, line) => said.add(line),
           ),
         );
-        expect(said.where((l) => l.contains('128-token limit')), hasLength(1));
+        expect(
+          said.where(
+            (l) => l.contains("the recognizer's 128-token decode limit"),
+          ),
+          hasLength(1),
+        );
       },
     );
 
@@ -677,12 +699,55 @@ void main() {
           ).load('/m', providers: const [], probe: false),
           throwsStateError,
         );
+        // The worker's own message, wrapped once: never "Unsupported
+        // operation: Unsupported operation: no processor".
         await expectLater(
           GenAiSttClient(
             workerEntry: _failingErrorEntry,
           ).load('/m', providers: const [], probe: false),
-          throwsUnsupportedError,
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              'no processor',
+            ),
+          ),
         );
+        await expectLater(
+          GenAiSttClient(
+            workerEntry: _failingStateEntry,
+          ).load('/m', providers: const [], probe: false),
+          throwsA(
+            isA<StateError>().having((e) => e.message, 'message', 'no adapter'),
+          ),
+        );
+      },
+    );
+
+    test(
+      'an English-only tokenizer is refused at load, before the probe',
+      () async {
+        // The scripted probe throws a StateError: a check that ran after it,
+        // or not at all, would not give this UnsupportedError.
+        await expectLater(
+          GenAiSttClient(
+            workerEntry: _englishOnlyEntry,
+          ).load('/m', providers: const [], probe: true),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                startsWith('The Whisper folder /m is English-only'),
+                contains('50257'),
+              ),
+            ),
+          ),
+        );
+        // A multilingual one loads, probe included.
+        final client = GenAiSttClient(workerEntry: _scriptedEntry);
+        await client.load('/m', providers: const [], probe: true);
+        await client.shutdown();
       },
     );
 
@@ -743,10 +808,16 @@ void main() {
 }
 
 final class _ScriptedEngine implements GenAiSttEngine {
-  _ScriptedEngine(this.init, {this.loadError});
+  _ScriptedEngine(
+    this.init, {
+    this.loadError,
+    this.startId = whisperMultilingualStartId,
+  });
 
   final GenAiSttWorkerInit init;
   final Object? loadError;
+  @override
+  final int startId;
   var _probed = false;
 
   @override
@@ -758,7 +829,12 @@ final class _ScriptedEngine implements GenAiSttEngine {
   }
 
   @override
-  void probe() => _probed = true;
+  void probe() {
+    if (startId != whisperMultilingualStartId) {
+      throw StateError('probed an English-only model');
+    }
+    _probed = true;
+  }
 
   @override
   int promptIds(String prompt) => prompt.length;
@@ -787,6 +863,9 @@ Future<void> _failingStateEntry(GenAiSttWorkerInit init) => serveGenAiSttWorker(
   init,
   _ScriptedEngine(init, loadError: StateError('no adapter')),
 );
+
+Future<void> _englishOnlyEntry(GenAiSttWorkerInit init) =>
+    serveGenAiSttWorker(init, _ScriptedEngine(init, startId: 50257));
 
 Future<void> _failingErrorEntry(GenAiSttWorkerInit init) => serveGenAiSttWorker(
   init,

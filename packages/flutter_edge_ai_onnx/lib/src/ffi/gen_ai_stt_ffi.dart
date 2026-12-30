@@ -79,9 +79,6 @@ final class _FfiSttEngine implements GenAiSttEngine {
       (out) => oga.OgaCreateTokenizer(model, out),
       'OgaCreateTokenizer',
     );
-    // Before the processor and any probe: a wrong checkpoint is refused as
-    // such, not read as a backend that failed.
-    checkWhisperMultilingual(_tokenId(whisperStartToken), _init.modelDir);
     _processor = _out<OgaMultiModalProcessor>(
       (out) => oga.OgaCreateMultiModalProcessor(model, out),
       'OgaCreateMultiModalProcessor',
@@ -89,6 +86,9 @@ final class _FfiSttEngine implements GenAiSttEngine {
     _endId = _tokenId(whisperEndToken);
     _spaceId = _tokenId(whisperFirstStepSuppressed.first);
   }
+
+  @override
+  int get startId => _tokenId(whisperStartToken);
 
   /// The id of the single token [text] names (`OgaTokenizerToTokenId`).
   int _tokenId(String text) {

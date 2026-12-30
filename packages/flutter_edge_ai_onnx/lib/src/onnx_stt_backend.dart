@@ -40,7 +40,10 @@ import 'stt/whisper_policy.dart';
 /// WebGPU (macOS). ORT-GenAI 0.20.0 sets the decoder's execution providers
 /// only, and Whisper's encoder keeps its own, so a `gpu` request on a CPU
 /// folder runs the CPU (with a warning; [backendFallback] false refuses it)
-/// and a CPU attempt on a WebGPU folder is refused. Hosts: macOS arm64 only,
+/// and a CPU attempt on a WebGPU folder is refused. An encoder with no
+/// `session_options` follows the decoder, so a CPU folder whose encoder
+/// declares none is tried on WebGPU first when the backend is unset, and the
+/// load probe decides. Hosts: macOS arm64 only,
 /// the one host its runs have passed on; any other is refused naming that.
 /// The web has no ORT-GenAI: there `createModel` throws [UnsupportedError].
 class OnnxSttBackend implements SttBackendProvider {
@@ -348,8 +351,9 @@ final class OnnxSpeechRecognizer extends SpeechRecognizer {
         // ignore: avoid_print
         print(
           '[flutter_edge_ai] WARNING: [OnnxSttBackend] a transcript reached '
-          "Whisper's $whisperMaxTokens-token limit (the prompt included) and "
-          'was cut there; the clip may say more. Said once per recognizer.',
+          "the recognizer's $whisperMaxTokens-token decode limit (the prompt "
+          "included; LiteRT's Whisper uses the same) and was cut there; the "
+          'clip may say more. Said once per recognizer.',
         );
       }
       return text;

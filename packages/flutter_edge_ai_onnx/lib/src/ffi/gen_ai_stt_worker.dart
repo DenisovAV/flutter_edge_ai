@@ -13,6 +13,7 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart'
     show EdgeAiLogLevel, edgeAiLogLevel;
 
+import '../stt/whisper_policy.dart' show checkWhisperMultilingual;
 import 'gen_ai_client.dart' show genAiLibsDirEnvVar;
 import 'gen_ai_stt_ffi.dart' show ffiSttWorkerEntry;
 
@@ -58,6 +59,10 @@ abstract interface class GenAiSttEngine {
   /// The loaded model's device type (`OgaModelGetDeviceType`); null when the
   /// runtime cannot say.
   String? get deviceType;
+
+  /// The id the loaded tokenizer gives `<|startoftranscript|>`, which tells a
+  /// multilingual checkpoint from an English-only one.
+  int get startId;
 
   /// The number of ids [prompt] encodes to with the model's tokenizer.
   int promptIds(String prompt);
@@ -140,6 +145,9 @@ Future<void> serveGenAiSttWorker(
   edgeAiLogLevel = init.logLevel;
   try {
     engine.load();
+    // Before any probe: a wrong checkpoint is refused as such, not read as a
+    // backend that failed.
+    checkWhisperMultilingual(engine.startId, init.modelDir);
     if (init.probe) engine.probe();
   } on Object catch (e) {
     try {
@@ -147,7 +155,9 @@ Future<void> serveGenAiSttWorker(
     } on Object {
       // The load's own error is the one to report.
     }
-    init.replyTo.send(_LoadFailed('$e', fatal: e is Error && e is! StateError));
+    init.replyTo.send(
+      _LoadFailed(_errorText(e), fatal: e is Error && e is! StateError),
+    );
     return;
   }
   final commands = ReceivePort();
@@ -168,12 +178,7 @@ Future<void> serveGenAiSttWorker(
       init.replyTo.send(
         _Reply(
           message.id,
-          error: switch (e) {
-            ArgumentError(:final message) => '$message',
-            UnsupportedError(:final message) => '$message',
-            StateError(:final message) => message,
-            _ => '$e',
-          },
+          error: _errorText(e),
           errorKind: switch (e) {
             ArgumentError() => 'argument',
             UnsupportedError() => 'unsupported',
@@ -186,6 +191,15 @@ Future<void> serveGenAiSttWorker(
   commands.close();
   engine.close();
 }
+
+/// [e]'s own message, without the `Unsupported operation:` or `Bad state:`
+/// prefix its `toString` adds: the main side wraps it in the same type again.
+String _errorText(Object e) => switch (e) {
+  ArgumentError(:final message) => '$message',
+  UnsupportedError(:final message) => '$message',
+  StateError(:final message) => message,
+  _ => '$e',
+};
 
 // --- Main-isolate client ----------------------------------------------------
 

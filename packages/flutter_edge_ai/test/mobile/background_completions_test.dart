@@ -1085,7 +1085,88 @@ void main() {
       expect(completions.holds('model'), isTrue);
       expect(lines, [contains('kept for this run only')]);
     });
+
+    test('a completion kept, or an id claimed, while the restore checks the '
+        'part is not overwritten by the stored entry', () async {
+      for (final claim in [true, false]) {
+        await firstStart();
+        final updates = StreamController<TaskUpdate>.broadcast();
+        final checking = Completer<void>();
+        final checked = Completer<void>();
+        await IOOverrides.runZoned(
+          () async {
+            final second = BackgroundCompletions(
+              updates: () => updates.stream,
+              resume: () async {},
+              group: _group,
+              store: store,
+              partPathOf: (_) async => part.path,
+            );
+            final answered = second.reconcile();
+            await checking.future;
+            if (claim) {
+              second.claim('model');
+            } else {
+              updates.add(_complete(headers: const {'content-length': '4096'}));
+              await Future<void>.delayed(Duration.zero);
+            }
+            checked.complete();
+            expect(await answered, isTrue);
+            await second.debugStoreSettled;
+            if (claim) {
+              expect(second.holds('model'), isFalse);
+              expect(store.snapshot, isEmpty);
+            } else {
+              final completion = await second.lookUp(
+                'model',
+                _url,
+                isActive: _inactive,
+              );
+              expect(completion!.totalBytes, 4096);
+            }
+          },
+          // Holds the restore inside its await on the part's stat.
+          stat: (path) async {
+            if (!checking.isCompleted) checking.complete();
+            await checked.future;
+            return Zone.root.run(() => FileStat.stat(path));
+          },
+        );
+        await store.remove('bgc_model');
+      }
+    });
+
+    test('a store that cannot be read answers like a failed replay: the '
+        'startup sweep does not run', () async {
+      final updates = StreamController<TaskUpdate>.broadcast();
+      final completions = BackgroundCompletions(
+        updates: () => updates.stream,
+        resume: () async {},
+        group: _group,
+        store: _UnreadableStore(),
+        partPathOf: (_) async => part.path,
+      );
+      final lines = await _printed(() async {
+        expect(await completions.reconcile(), isFalse);
+      });
+      expect(lines, [contains('cleanup of partial downloads is skipped')]);
+    });
   });
+}
+
+final class _UnreadableStore implements InstallStateStore {
+  @override
+  Future<String?> read(String key) async => null;
+
+  @override
+  Future<Map<String, String>> readPrefix(String prefix) async =>
+      throw const FileSystemException('unreadable');
+
+  @override
+  Future<void> put(String key, String value) async {}
+
+  @override
+  Future<void> remove(String key) async {}
 }
 
 final class _FailingStore implements InstallStateStore {

@@ -181,12 +181,13 @@ final class BackgroundCompletions {
   StreamSubscription<TaskUpdate>? _subscription;
 
   /// Listens, then calls `resumeFromBackground()` — once, however often this
-  /// is called and by whom. True when the replay ran; false when it threw.
-  /// Never throws.
+  /// is called and by whom. True when the replay ran; false when it threw,
+  /// or when the store of kept completions could not be read. Never throws.
   ///
   /// False matters beyond this class: a replay that failed has not written the
-  /// resume records back to storage, so the startup temp sweep must not run
-  /// (it would delete a resumable partial download).
+  /// resume records back to storage, and a store that could not be read
+  /// leaves parts unchecked, so the startup temp sweep must not run (it would
+  /// delete a resumable partial download, or a kept one).
   Future<bool> reconcile() =>
       _reconciled ??= _capture().whenComplete(() => _replayAnswered = true);
 
@@ -203,9 +204,12 @@ final class BackgroundCompletions {
       // waiting for it (see `SmartDownloader.configureDownloadUpdatesStream`).
       await Future<void>.delayed(Duration.zero);
       // Before it answers: the start's recovery then asks [holds] about a
-      // restored part, and keeps it.
-      await _queueStore(_restore);
-      return true;
+      // restored part, and keeps it. A store that could not be read is
+      // answered like a failed replay: the sweep must not delete parts it
+      // could not check.
+      var restored = false;
+      await _queueStore(() async => restored = await _restore());
+      return restored;
     } catch (error, stackTrace) {
       warnInRelease(
         'replaying the downloads that finished while the app was closed '
@@ -427,22 +431,28 @@ final class BackgroundCompletions {
 
   /// Brings back the completions an earlier isolate kept, while each one's
   /// part is on disk at the size and modification time it had when kept.
-  /// One the replay has just delivered for the same task id stays (its own
-  /// write replaces the entry); the entry of a claimed id, of a part gone or
-  /// changed, or that cannot be read is removed.
-  Future<void> _restore() async {
+  /// One the replay has delivered for the same task id, before or while its
+  /// part is checked, stays (its own write replaces the entry); the entry of
+  /// an id claimed before or meanwhile, of a part gone or changed, or that
+  /// cannot be read is removed.
+  ///
+  /// False when the store could not be read: the parts it names were not
+  /// checked, so the startup sweep must not run.
+  Future<bool> _restore() async {
     final store = _store;
-    if (store == null) return;
+    if (store == null) return true;
     final Map<String, String> entries;
     try {
       entries = await store.readPrefix(storeKeyPrefix);
     } catch (error, stackTrace) {
       warnInRelease(
         'reading the downloads kept from an earlier start failed '
-        '(${describeError(error)}); they are downloaded again.',
+        '(${describeError(error)}). Models that finished while the app was '
+        'closed will be downloaded again, and the startup cleanup of partial '
+        'downloads is skipped this run.',
         stackTrace,
       );
-      return;
+      return false;
     }
     for (final MapEntry(:key, :value) in entries.entries) {
       final taskId = key.substring(storeKeyPrefix.length);
@@ -450,7 +460,11 @@ final class BackgroundCompletions {
       final restored = _claimed.contains(taskId)
           ? null
           : await _restorable(value);
-      if (restored != null) {
+      // Checked again after the await: a completion kept for the id while
+      // its part was checked wins (its own write replaces the entry), and an
+      // id claimed meanwhile is not restored, and its entry goes.
+      if (_byTaskId.containsKey(taskId)) continue;
+      if (restored != null && !_claimed.contains(taskId)) {
         _byTaskId[taskId] = restored;
         continue;
       }
@@ -464,6 +478,7 @@ final class BackgroundCompletions {
         );
       }
     }
+    return true;
   }
 
   /// The completion a store entry holds, when it is one this release wrote

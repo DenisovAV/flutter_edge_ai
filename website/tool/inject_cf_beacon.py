@@ -17,6 +17,8 @@ every page served.
 It is idempotent (a page that already has the beacon is left as it is) and it
 fails, rather than skipping, on a page it cannot place the beacon in: a page
 without exactly one `</body>` would otherwise go uncounted with a green build.
+Files under try/assets/ are not pages: they are what the example app's packages
+bundle (flutter_inappwebview ships an HTML file there), so they are skipped.
 """
 
 import pathlib
@@ -35,7 +37,9 @@ def main() -> int:
         print(__doc__.strip().splitlines()[2], file=sys.stderr)
         return 2
     root = pathlib.Path(sys.argv[1])
-    pages = sorted(root.rglob("*.html"))
+    app_assets = root / "try" / "assets"
+    pages = sorted(page for page in root.rglob("*.html")
+                   if app_assets not in page.parents)
     if not pages:
         print(f"ERROR: no *.html under {root}", file=sys.stderr)
         return 1

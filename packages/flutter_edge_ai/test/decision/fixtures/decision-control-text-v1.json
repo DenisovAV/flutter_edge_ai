@@ -92,6 +92,14 @@
     "<audio|>",
     "<|audio|>",
     "<|video|>",
-    "<|\"|>"
+    "<|\"|>",
+    "<end_of_utterance>",
+    "<|image_start|>",
+    "<|image_end|>",
+    "<tools>",
+    "</tools>",
+    "<img>",
+    "</img>",
+    "<IMG_CONTEXT>"
   ]
 }

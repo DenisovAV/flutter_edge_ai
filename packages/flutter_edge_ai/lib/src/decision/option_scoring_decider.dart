@@ -31,6 +31,7 @@ import 'decider.dart';
 import 'decider_exceptions.dart';
 import 'decider_method.dart';
 import 'decider_option.dart';
+import 'decision_control_text.dart';
 import 'embedding_decider.dart' show deciderConfidence;
 import 'option_scoring.dart';
 
@@ -39,107 +40,6 @@ const decisionContractVersion = 1;
 
 /// The last line of every decision prompt (`decisions.ANSWER_LINE`).
 const decisionAnswerLine = 'Answer with the id of one option.';
-
-/// Text a chat template or a tokenizer reads as structure rather than as
-/// words: the turn, role, tool, thinking and media markers of the model
-/// families a decision may be trained on, in the order of LiteTune's
-/// `decision-control-text-v1.json` (`decisions.CONTROL_TEXT`). A state, a
-/// question or an option carrying one is refused: it would change the
-/// prompt's structure, which the model was never trained on.
-const decisionControlText = [
-  '<start_of_turn>',
-  '<|turn>',
-  '<|im_start|>',
-  '<|start_header_id|>',
-  '<start_of_image>',
-  '<|start_of_role|>',
-  '<end_of_turn>',
-  '<bos>',
-  '<eos>',
-  '<pad>',
-  '<|im_end|>',
-  '<|endoftext|>',
-  '<think>',
-  '</think>',
-  '<|end_of_role|>',
-  '<|end_of_text|>',
-  '<s>',
-  '</s>',
-  '<turn|>',
-  '<|startoftext|>',
-  '<|tool_call_start|>',
-  '<|tool_call_end|>',
-  '<|tool_list_start|>',
-  '<|tool_list_end|>',
-  '<|tool_response_start|>',
-  '<|tool_response_end|>',
-  '<|eot_id|>',
-  '<|end_header_id|>',
-  '<|begin_of_text|>',
-  '<|eom_id|>',
-  '<tool_call>',
-  '</tool_call>',
-  '<tool_response>',
-  '</tool_response>',
-  '<|object_ref_start|>',
-  '<|object_ref_end|>',
-  '<|box_start|>',
-  '<|box_end|>',
-  '<|quad_start|>',
-  '<|quad_end|>',
-  '<|vision_start|>',
-  '<|vision_end|>',
-  '<|vision_pad|>',
-  '<|image_pad|>',
-  '<|video_pad|>',
-  '<|fim_prefix|>',
-  '<|fim_middle|>',
-  '<|fim_suffix|>',
-  '<|fim_pad|>',
-  '<|repo_name|>',
-  '<|file_sep|>',
-  '<|im_sep|>',
-  '<|thought_begin|>',
-  '<|thought_end|>',
-  '<|tool_call|>',
-  '<|execute_start|>',
-  '<|execute_end|>',
-  '<|pad|>',
-  '<|unk|>',
-  '<|start_of_plugin|>',
-  '<|end_of_plugin|>',
-  '<|filename|>',
-  '<|reponame|>',
-  '<|fim_pre|>',
-  '<|fim_mid|>',
-  '<|fim_suf|>',
-  '<start_function_declaration>',
-  '<end_function_declaration>',
-  '<start_function_call>',
-  '<end_function_call>',
-  '<start_function_response>',
-  '<end_function_response>',
-  '<start_receiver>',
-  '<end_receiver>',
-  '<end_of_image>',
-  '<|channel>',
-  '<channel|>',
-  '<|tool_call>',
-  '<tool_call|>',
-  '<|tool_response>',
-  '<tool_response|>',
-  '<|tool>',
-  '<tool|>',
-  '<|think|>',
-  '<|image>',
-  '<image|>',
-  '<|image|>',
-  '<|audio>',
-  '<audio|>',
-  '<|audio|>',
-  '<|video|>',
-  '<|"|>',
-];
 
 /// The keys a version-1 section may carry besides [_sectionKeys]: litetune
 /// 0.6.0 records how the runtime scored the options (`method`) without
@@ -436,10 +336,9 @@ final class DecisionSection {
         'its $field spans lines, which the prompt would read as more options',
       );
     }
-    for (final marker in decisionControlText) {
-      if (value.contains(marker)) {
-        throw FormatException('its $field contains the control text $marker');
-      }
+    final marker = controlTextIn(value);
+    if (marker != null) {
+      throw FormatException('its $field contains the control text $marker');
     }
     return value;
   }
@@ -881,16 +780,15 @@ final class OptionScoringDecider extends Decider {
         'is empty: there is no state to decide about',
       );
     }
-    for (final marker in decisionControlText) {
-      if (state.contains(marker)) {
-        throw ArgumentError.value(
-          state,
-          'input',
-          'contains $marker, which the chat template would read as a control '
-              'token rather than as part of the state; the model was never '
-              'trained on such a prompt',
-        );
-      }
+    final marker = controlTextIn(state);
+    if (marker != null) {
+      throw ArgumentError.value(
+        state,
+        'input',
+        'contains $marker, which the chat template would read as a control '
+            'token rather than as part of the state; the model was never '
+            'trained on such a prompt',
+      );
     }
     final token = request.cancelToken;
     final watch = Stopwatch()..start();

@@ -447,7 +447,7 @@ Genkit models.
 
 ```
 dependencies:
-  genkit_hybrid: ^0.5.2
+  genkit_hybrid: ^0.5.3
   genkit: ^1.0.0
 ```
 
@@ -474,9 +474,9 @@ final router = defineHybridRouter(
   cloudPlugins: [googleAI(apiKey: apiKey)], // given to the router only
   policies: {
     'smart': RoutePolicy(
+      // A rule that decides skips the classifier: no label applies.
       rules: [
         RouteRule.offline(isOnline: () => net.isOnline),
-        RouteRule.inputSize(maxChars: 3000, small: kOnDevice, large: kCloud),
       ],
       classifier: myClassifier,
       labels: {
@@ -540,6 +540,12 @@ declares what a target can do, and a request that needs more moves a `prefer`
 decision to the first capable fallback target. `RouteClassifier` and
 `RouteRule` are abstract base classes: extend them, as `final` classes.
 
+Rules run before the classifier, and the first rule that decides skips it: no
+label applies. A rule that sends a request to the cloud does so whatever label
+the classifier would have given it, `private` included. `RouteRule.inputSize`
+decides every request, so a policy with it never asks its classifier; to decide
+only some requests, use `RouteRule.custom` and return null for the rest.
+
 ### Fallback, cascade and consent
 
 Fallback and cascade happen only at the first turn, for a `prefer` decision,
@@ -582,9 +588,15 @@ labels: {
 requests waiting for it and runs again at the next one, and `reload()` refits,
 closing the old decider once the new one is ready. To keep the decider
 yourself, `deciderRouteClassifier(() => decider)` asks your provider per
-request. A decider error fails the call, never an abstain — an input over the
-embedder's or the model's limit included, so keep `RouteRule.inputSize` before
-the classifier.
+request. A decider error fails the call, never an abstain, an input over the
+embedder's or the model's limit included. To route such a request instead, put a
+`RouteRule.custom` before the classifier that decides only when
+`request.lastUserText` is too long and returns null otherwise (the limit is in
+tokens, so a character count is an estimate). It skips the classifier: no label
+applies to that request, so in a policy with a label that must stay on the
+device make it `RouteDecision.only(kOnDevice)`, not the cloud.
+`RouteRule.inputSize` does not fit here: it decides every request, so the
+classifier is never asked, and it counts the system prompt and the history too.
 See [Decisions](/docs/decisions).
 
 ### Errors

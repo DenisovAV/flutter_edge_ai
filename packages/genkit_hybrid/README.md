@@ -13,7 +13,7 @@ Full documentation: [Hybrid routing](https://flutteredge.ai/docs/genkit).
 ```yaml
 dependencies:
   genkit: ^1.0.0
-  genkit_hybrid: ^0.5.2
+  genkit_hybrid: ^0.5.3
 ```
 
 ```dart
@@ -38,9 +38,9 @@ final router = defineHybridRouter(
   cloudPlugins: [googleAI(apiKey: apiKey)],
   policies: {
     'smart': RoutePolicy(
+      // A rule that decides skips the classifier: no label applies.
       rules: [
         RouteRule.offline(isOnline: () => net.isOnline),
-        RouteRule.inputSize(maxChars: 3000, small: kOnDevice, large: kCloud),
       ],
       classifier: myClassifier, // e.g. deciderRouteClassifier from genkit_flutter_edge_ai
       labels: {
@@ -99,6 +99,11 @@ the device to `only(kOnDevice)`. `pin:` on a call is `only` and skips rules and 
 Built-in rules: `RouteRule.custom(name, fn)`, `RouteRule.offline(isOnline:)` (offline → `only`
 on-device), `RouteRule.inputSize(maxChars:, small:, large:)`,
 `RouteRule.budget(available:, premium:, cheap:)`.
+
+Rules run before the classifier, and the first rule that decides skips it: no label applies. A
+rule that sends a request to the cloud does so whatever label the classifier would have given it,
+`private` included. `RouteRule.inputSize` decides every request, so a policy with it never asks
+its classifier; to decide only some requests, use `RouteRule.custom` and return null for the rest.
 
 `HybridTarget.onDevice(…, supports: {ModelCapability.vision, …})` (or `.cloud`) declares what a
 target can do; a request that needs more moves a `prefer` decision to the first capable

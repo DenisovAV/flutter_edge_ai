@@ -24,7 +24,8 @@ final class RoutePolicy {
     this.cascade,
   });
 
-  /// Run in order before the classifier; the first decision wins.
+  /// Run in order before the classifier; the first decision wins, and the
+  /// classifier and [labels] are then not consulted.
   final List<RouteRule> rules;
 
   /// Asked only when no rule decided.

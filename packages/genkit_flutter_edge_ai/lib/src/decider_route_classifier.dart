@@ -29,8 +29,10 @@ import 'package:genkit_hybrid/genkit_hybrid.dart';
 ///
 /// [text] picks what is classified; by default the last user message's
 /// text. No text is an abstain (`noText`). Everything else the decider
-/// throws fails the call, never an abstain: an over-long request included,
-/// so put `RouteRule.inputSize` before the classifier.
+/// throws fails the call, never an abstain, an over-long request included.
+/// To route those, put a `RouteRule.custom` before the classifier that
+/// decides only when the text is too long and returns null otherwise; then
+/// it skips the classifier, no label applies.
 ///
 /// `warmUp` waits for the provider's decider, so a router's warm-up loads
 /// it before the first request. To have the classifier make and keep the

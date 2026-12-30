@@ -10,9 +10,12 @@
 /// An entry is a string that is one reserved (added) token in some family's
 /// tokenizer, so typed text becomes that token: turn and role markers, BOS,
 /// EOS, padding and unknown, thinking, tools, media, code infill and Qwen's
-/// grounding markers. Not listed: ordinary words and tags that also occur in
-/// plain text or code (`<ref>`, `<box>`, `<function`, `<param`), unused or
-/// reserved slots, numbered image-grid tokens and image-tiling markers.
+/// grounding markers. Some also occur in plain text or code (`<tools>`,
+/// `<img>`), and a state holding one is refused all the same. Not listed:
+/// ordinary words; the added tokens InternVL3 and MiniCPM5 share with plain
+/// text or code (`<ref>`, `<box>`, `<quad>`, `<function`, `<param`); unused or
+/// reserved slots; numbered image-grid tokens (`<row_1_col_1>`,
+/// `<|img_row_1_col_1|>`).
 const decisionControlText = [
   '<start_of_turn>',
   '<|turn>',

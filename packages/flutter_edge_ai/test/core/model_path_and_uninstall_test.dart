@@ -24,6 +24,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:path_provider_platform_interface/path_provider_platform_interface.dart';
@@ -421,6 +422,179 @@ void main() {
       await restarted.ensureInitialized();
       return restarted;
     }
+
+    test('from the file its identity picked in an earlier iOS container, '
+        'where it is in the current one, whatever the record of the name '
+        'says now', () async {
+      debugAppContainerCanMove = true;
+      final containers = '${root.path}/Containers/Data/Application';
+      final picked = '$containers/$_earlierContainer/Documents/m/picked.task';
+      final now = File('$containers/$_currentContainer/Documents/m/picked.task')
+        ..createSync(recursive: true)
+        ..writeAsBytesSync(_modelBytes);
+      // Another role's pick of the name: the record names it.
+      final other = userFile('other/picked.task');
+      await saveRecord('picked.task', FileSource(other.path));
+      await registerAppFile('picked.task', other.path);
+      await ActiveIdentityStore.write(
+        await SharedPreferences.getInstance(),
+        ActiveIdentityKind.inference,
+        {
+          PreferencesKeys.activeInferenceModelType: ModelType.gemmaIt.name,
+          PreferencesKeys.activeInferenceFileType: ModelFileType.task.name,
+          PreferencesKeys.activeInferenceFilename: 'picked.task',
+          PreferencesKeys.activeInferenceSource: FileSource(picked).encode(),
+        },
+      );
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+        FileSource(now.path),
+      );
+    });
+
+    Future<void> writeIdentity({
+      required String filename,
+      required ModelSource source,
+      ModelSource? lora,
+      String? loraFilename,
+    }) async => ActiveIdentityStore.write(
+      await SharedPreferences.getInstance(),
+      ActiveIdentityKind.inference,
+      {
+        PreferencesKeys.activeInferenceModelType: ModelType.gemmaIt.name,
+        PreferencesKeys.activeInferenceFileType: ModelFileType.task.name,
+        PreferencesKeys.activeInferenceFilename: filename,
+        PreferencesKeys.activeInferenceSource: source.encode(),
+        if (loraFilename != null)
+          PreferencesKeys.activeInferenceLoraFilename: loraFilename,
+        if (lora != null)
+          PreferencesKeys.activeInferenceLoraSource: lora.encode(),
+      },
+    );
+
+    test('from the iOS bundle installed now, when the identity holds the '
+        'path an earlier bundle served', () async {
+      // An app that passed getModelPath back to fromFile over a bundled
+      // record; an update then installs the app in a new bundle directory.
+      final earlier = Directory('${root.path}/Bundle/AAAA/Runner.app')
+        ..createSync(recursive: true);
+      await useServices(fileSystem: _BundleFiles(earlier));
+      final old = File('${earlier.path}/gemma.task')
+        ..writeAsBytesSync(_modelBytes);
+      await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromBundled('gemma.task').install();
+      await writeIdentity(filename: 'gemma.task', source: FileSource(old.path));
+      final now = Directory('${root.path}/Bundle/BBBB/Runner.app')
+        ..createSync(recursive: true);
+      earlier.renameSync('${root.path}/Bundle/gone');
+      final resource = File('${now.path}/gemma.task')
+        ..writeAsBytesSync(_modelBytes);
+      await useServices(fileSystem: _BundleFiles(now));
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+        FileSource(resource.path),
+      );
+    });
+
+    test('with a bundled LoRA whose copy the identity holds, copied anew from '
+        'the APK installed now on Android', () async {
+      debugBundledResourcesAreCopies = true;
+      final apk = Directory('${root.path}/apk')..createSync();
+      File('${apk.path}/gemma.task').writeAsBytesSync(_modelBytes);
+      File('${apk.path}/adapter.bin').writeAsBytesSync(_modelBytes);
+      await useServices(fileSystem: _ApkAssets(apk));
+      final installation = await FlutterEdgeAi.installModel(
+        modelType: ModelType.gemmaIt,
+        fileType: ModelFileType.task,
+      ).fromBundled('gemma.task').withLoraFromBundled('adapter.bin').install();
+      final loraName = installation.spec.files
+          .singleWhere(
+            (file) => file.prefsKey == PreferencesKeys.installedLoraFileName,
+          )
+          .filename;
+      final fs = ServiceRegistry.instance.fileSystemService;
+      final loraCopy = await fs.getWriteTargetPath('adapter.bin');
+      // A re-activated restored spec: core's copy as the LoRA's source.
+      await writeIdentity(
+        filename: 'gemma.task',
+        source: FileSource(await fs.getWriteTargetPath('gemma.task')),
+        loraFilename: loraName,
+        lora: FileSource(loraCopy),
+      );
+      File('${apk.path}/adapter.bin')
+          .writeAsBytesSync(Uint8List(_modelBytes.length)..[0] = 7);
+
+      final restarted = await restart();
+
+      expect(
+        (restarted.activeInferenceModel as InferenceModelSpec?)?.loraSource,
+        FileSource(loraCopy),
+      );
+      expect(File(loraCopy).readAsBytesSync().first, 7, reason: 'copied anew');
+    });
+
+    test(
+      'from core\'s copy its record names in an earlier iOS container, '
+      'with no notice that the identity\'s pick of it is set aside',
+      () async {
+        // The app's own file at core's copy of the name (an app keeping a model
+        // in its Documents), recorded before iOS moved the container.
+        debugAppContainerCanMove = true;
+        final containers = '${root.path}/Containers/Data/Application';
+        final support = Directory(
+          '$containers/$_currentContainer/Library/Application Support',
+        )..createSync(recursive: true);
+        PathProviderPlatform.instance = _FixedPathProviderPlatform(
+          documentsPath: '$containers/$_currentContainer/Documents',
+          appSupportPath: support.path,
+        );
+        await useServices();
+        final copy =
+            File(
+                await ServiceRegistry.instance.fileSystemService
+                    .getWriteTargetPath('gemma.task'),
+              )
+              ..createSync(recursive: true)
+              ..writeAsBytesSync(_modelBytes);
+        final earlier = copy.path.replaceFirst(
+          _currentContainer,
+          _earlierContainer,
+        );
+        expect(earlier, isNot(copy.path));
+        await saveRecord('gemma.task', FileSource(earlier));
+        await registerAppFile('gemma.task', earlier);
+        await writeIdentity(
+          filename: 'gemma.task',
+          source: FileSource(copy.path),
+        );
+        final said = <String>[];
+        final sink = debugPrint;
+        debugPrint = (message, {wrapWidth}) => said.add(message ?? '');
+        final MobileModelManager restarted;
+        try {
+          restarted = await restart();
+        } finally {
+          debugPrint = sink;
+        }
+
+        expect(
+          (restarted.activeInferenceModel as InferenceModelSpec?)?.modelSource,
+          FileSource(copy.path),
+        );
+        // The capture sees core's log: without this the absence above would
+        // also hold with logging off.
+        expect(said, contains(contains('restored active inference model')));
+        expect(said, isNot(contains(contains('may be, core'))));
+      },
+    );
 
     test('from a resource of the iOS bundle, read in place', () async {
       final bundle = Directory('${root.path}/Runner.app')..createSync();

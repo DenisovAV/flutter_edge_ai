@@ -679,7 +679,10 @@ class FlutterEdgeAi {
   /// container: the record keeps the path it was installed from. An
   /// installation can also go without an uninstall: one whose files a backup
   /// restore did not bring back is dropped at the next start. Read the ids
-  /// from here rather than storing them across launches.
+  /// from here rather than storing them across launches. Two `fromFile`
+  /// files of one name picked for two roles (an LLM folder and a Whisper
+  /// folder, each `genai_config.json`) are one entry, the last pick's; each
+  /// model is still restored from its own file.
   ///
   /// Not listed: a built-in or ONNX model on the web, which is no
   /// installation; an installation a later release of the app wrote, or one

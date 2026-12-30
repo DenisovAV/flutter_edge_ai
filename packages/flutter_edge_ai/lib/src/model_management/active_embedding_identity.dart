@@ -186,7 +186,8 @@ final class ActiveEmbeddingIdentityRecord {
       }
       if (schemaVersion != currentSchemaVersion) {
         return refuse(
-          'its schema version $schemaVersion is not one this version reads '
+          'its schema version ${schemaVersionForLog(schemaVersion)} is not one '
+          'this version reads '
           '($currentSchemaVersion, $selfContainedSchemaVersion or '
           '$noTokenizerFileSchemaVersion)',
         );
@@ -261,7 +262,7 @@ final class ActiveEmbeddingIdentityRecord {
     } on ArgumentError catch (e) {
       return refuse('${e.message}');
     } catch (e) {
-      return refuse('$e');
+      return refuse(decodeFailureForLog(e));
     }
   }
 

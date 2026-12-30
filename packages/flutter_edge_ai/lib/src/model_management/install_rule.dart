@@ -419,6 +419,74 @@ Future<String?> restoredFileLocation(repo.ModelInfo record) =>
       _ => _readLocation(record),
     };
 
+/// Where the active model's file [record] names is in this run when its
+/// active identity says the app picked it with `fromFile`: [picked], the
+/// source the identity recorded, in the app's current container
+/// ([appFileLocationNow]). Null when the restore reads the record instead
+/// ([restoredFileLocation]): [picked] is no app file, the record's own
+/// source is none either, or [picked] is at core's own copy of the name.
+///
+/// The record of a name is the last pick of it, and two roles can pick
+/// two files of one name (an LLM and a Whisper folder, each
+/// `genai_config.json`), so the record can name the other role's file. The
+/// identity names its own pick, and the app's file is no other model's:
+/// core never writes there. Only when the record is an app pick too: a
+/// path core handed out (an iOS bundle resource, Android's copy of a bundled
+/// file) can stand in an identity over the record that finds that file in
+/// this run. A path at core's own copy of the name is not taken from an
+/// identity either: that copy can be another model's file of the name.
+Future<String?> pickedFileLocation(
+  repo.ModelInfo record,
+  ModelSource? picked,
+) async {
+  if (kIsWeb || picked is! FileSource) return null;
+  final recorded = record.source;
+  if (recorded is! FileSource) return null;
+  final location = await appFileLocationNow(picked.path);
+  if (await _isCoreCopy(record.id, location)) {
+    final recordedNow = await appFileLocationNow(recorded.path);
+    if (!await _isOneFile(recordedNow, location)) {
+      restoreNotice(
+        '[ModelManager] active model restore: ${record.id} was picked at '
+        '$location, which is, or may be, core\'s own copy of the name and is '
+        'not taken from the active identity; restoring the file its record '
+        'names, $recordedNow',
+      );
+    }
+    return null;
+  }
+  return location;
+}
+
+/// Whether [location] is core's own copy of [name]: where core writes it,
+/// or, on desktop, where releases before 0.15.1 kept it. Only a copy core
+/// reads now counts: the old Documents place is core's only while core's
+/// directory holds no file of the name (`getReadTargetPath`), as for any
+/// read of the name. A failed lookup of the old place is no copy: core
+/// could not read one there either. When the file system cannot say whether
+/// two paths are one file, it is a copy, so the record decides.
+Future<bool> _isCoreCopy(String name, String location) async {
+  final fs = ServiceRegistry.instance.fileSystemService;
+  final copies = [await fs.getWriteTargetPath(name)];
+  try {
+    copies.add(await fs.getReadTargetPath(name));
+  } on Exception catch (e) {
+    edgeAiLog('[ModelManager] no earlier copy of $name to compare: $e');
+  }
+  for (final copy in copies) {
+    if (path.equals(path.normalize(copy), path.normalize(location)) ||
+        await compareFiles(copy, location) != FileIdentity.different) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// Whether [a] and [b] are surely one file, however each is spelled.
+Future<bool> _isOneFile(String a, String b) async =>
+    path.equals(path.normalize(a), path.normalize(b)) ||
+    await compareFiles(a, b) == FileIdentity.same;
+
 /// The one answer to where [record]'s file is; [inBundle] finds a resource
 /// of the iOS bundle.
 Future<String?> _locate(

@@ -7,10 +7,12 @@
 /// question or an option carrying one is refused: it would change the
 /// prompt's structure, which the model was never trained on.
 ///
-/// An entry is a string that is one token in some family's tokenizer and
-/// that the family's chat template or processor writes as structure: a turn
-/// or a role, BOS, EOS or padding, thinking, a tool call or a tool response,
-/// or media. Ordinary words and grounding output tokens are not listed.
+/// An entry is a string that is one reserved (added) token in some family's
+/// tokenizer, so typed text becomes that token: turn and role markers, BOS,
+/// EOS, padding and unknown, thinking, tools, media, code infill and Qwen's
+/// grounding markers. Not listed: ordinary words and tags that also occur in
+/// plain text or code (`<ref>`, `<box>`, `<function`, `<param`), unused or
+/// reserved slots, numbered image-grid tokens and image-tiling markers.
 const decisionControlText = [
   '<start_of_turn>',
   '<|turn>',

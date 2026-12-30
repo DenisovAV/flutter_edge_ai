@@ -47,8 +47,9 @@ const _turnClosingMarkers = [
 ];
 
 /// The markers of the families whose templates and tokenizers wrap a turn's
-/// media or tools: SmolVLM2's turn end, LFM2.5-VL's image, MiniCPM5's and
-/// Granite's tools, InternVL3's image.
+/// media or tools: SmolVLM2's turn end and image, LFM2.5-VL's image,
+/// MiniCPM5's and Granite's tools, InternVL3's image and video, Llama 3.1's
+/// tool call, FunctionGemma's string delimiter, Gemma 3's image token.
 const _familyMarkers = [
   '<end_of_utterance>',
   '<|image_start|>',

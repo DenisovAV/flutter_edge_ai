@@ -555,7 +555,8 @@ NPU (refused: its executor rolls back one token only, and a decision rewinds
 between options), and the web (refused). An input
 that contains a chat template's control text (`<start_of_turn>`,
 `<end_of_turn>`, `<bos>`, …) is refused with `ArgumentError`: the model was
-never trained on such a prompt.
+never trained on such a prompt. A model file whose question or options carry
+one is refused with `DeciderUnsupportedException`.
 
 **When to use which.** A language-model decider makes one scoring pass per
 option, an embedding decider one embedding whatever the number of options. With

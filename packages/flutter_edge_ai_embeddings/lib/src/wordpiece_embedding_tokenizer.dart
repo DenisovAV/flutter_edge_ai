@@ -99,9 +99,19 @@ class WordPieceEmbeddingTokenizer implements EmbeddingTokenizer {
   /// Returns true when [json] (a decoded `tokenizer.json` map) describes a
   /// WordPiece model. Used by the ONNX backend's tokenizer loader to route
   /// between SentencePiece and WordPiece without a file-extension heuristic.
+  ///
+  /// Older exports (`google-bert/bert-base-uncased`) have no `model.type`;
+  /// `tokenizers` tells those by their fields, and so does this: a word piece
+  /// model has a vocabulary, a continuation prefix and a word length limit,
+  /// and no merges.
   static bool isWordPieceJson(Map<String, dynamic> json) {
     final model = json['model'];
-    return model is Map && model['type'] == 'WordPiece';
+    if (model is! Map) return false;
+    if (model['type'] case final type?) return type == 'WordPiece';
+    return model['vocab'] is Map &&
+        model['continuing_subword_prefix'] is String &&
+        model['max_input_chars_per_word'] is int &&
+        !model.containsKey('merges');
   }
 
   /// Load a WordPiece tokenizer from a HuggingFace `tokenizer.json` at [path].
@@ -122,7 +132,7 @@ class WordPieceEmbeddingTokenizer implements EmbeddingTokenizer {
   static WordPieceEmbeddingTokenizer fromJsonString(String content) {
     final json = jsonDecode(content) as Map<String, dynamic>;
     final model = json['model'] as Map<String, dynamic>?;
-    if (model == null || model['type'] != 'WordPiece') {
+    if (model == null || !isWordPieceJson(json)) {
       throw FormatException(
         'tokenizer.json is not a WordPiece model '
         '(model.type=${model?['type']}); use the Gemma SentencePiece adapter.',

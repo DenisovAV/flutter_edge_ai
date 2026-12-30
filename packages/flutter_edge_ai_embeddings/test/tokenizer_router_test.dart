@@ -88,6 +88,25 @@ void main() {
     expect(tokenizer, isA<WordPieceEmbeddingTokenizer>());
   });
 
+  test('a WordPiece `tokenizer.json` without model.type routes to '
+      'WordPieceEmbeddingTokenizer', () async {
+    final path = '${tmpDir.path}/tokenizer.json';
+    await File(path).writeAsString(
+      jsonEncode({
+        'model': {
+          'unk_token': '[UNK]',
+          'continuing_subword_prefix': '##',
+          'max_input_chars_per_word': 100,
+          'vocab': _wordPieceVocab,
+        },
+      }),
+    );
+
+    final tokenizer = await resolveEmbeddingTokenizer(path);
+    expect(tokenizer, isA<WordPieceEmbeddingTokenizer>());
+    expect(tokenizer.encode('', 'hi').ids, [101, 4000, 102]);
+  });
+
   test('a `.json`-named file that is not a WordPiece model falls through '
       'to the SentencePiece adapter — a non-.json-loadable path throws '
       'there rather than being silently misrouted', () async {

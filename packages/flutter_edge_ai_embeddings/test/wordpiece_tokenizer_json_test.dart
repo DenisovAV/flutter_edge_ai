@@ -7,10 +7,10 @@ import 'package:flutter_edge_ai_embeddings/wordpiece_embedding_tokenizer.dart';
 import 'package:flutter_edge_ai_embeddings/src/wordpiece_tokenizer_json.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _wordPieceJson() {
+String _wordPieceJson({bool withType = true}) {
   return jsonEncode({
     'model': {
-      'type': 'WordPiece',
+      if (withType) 'type': 'WordPiece',
       'unk_token': '[UNK]',
       'continuing_subword_prefix': '##',
       'max_input_chars_per_word': 100,
@@ -39,6 +39,51 @@ void main() {
       final tokenizer = parseWordPieceTokenizerJson(_wordPieceJson());
       final result = tokenizer.encode('', 'hello');
       expect(result.ids, [101, 7592, 102]);
+    });
+
+    test('a file without model.type is read as WordPiece by its fields '
+        '(google-bert/bert-base-uncased)', () {
+      final tokenizer = parseWordPieceTokenizerJson(
+        _wordPieceJson(withType: false),
+      );
+      expect(tokenizer.encode('', 'hello').ids, [101, 7592, 102]);
+    });
+
+    test('a file without model.type that is not WordPiece is refused', () {
+      const vocab = {'[UNK]': 0};
+      for (final model in <Map<String, Object?>>[
+        // GPT-2 and RoBERTa: BPE.
+        {'continuing_subword_prefix': '', 'vocab': vocab, 'merges': <String>[]},
+        // WordPiece's fields, but with merges.
+        {
+          'continuing_subword_prefix': '##',
+          'max_input_chars_per_word': 100,
+          'vocab': vocab,
+          'merges': <String>[],
+        },
+        // WordLevel.
+        {'unk_token': '[UNK]', 'vocab': vocab},
+        // Unigram: the vocabulary is a list.
+        {
+          'continuing_subword_prefix': '##',
+          'max_input_chars_per_word': 100,
+          'vocab': <Object?>[],
+        },
+        {'max_input_chars_per_word': 100, 'vocab': vocab},
+        {'continuing_subword_prefix': '##', 'vocab': vocab},
+      ]) {
+        final text = jsonEncode({'model': model});
+        expect(
+          () => parseWordPieceTokenizerJson(text),
+          throwsA(isA<UnsupportedError>()),
+          reason: text,
+        );
+        expect(
+          () => WordPieceEmbeddingTokenizer.fromJsonString(text),
+          throwsFormatException,
+          reason: text,
+        );
+      }
     });
 
     test('throws UnsupportedError for a non-WordPiece tokenizer.json (BPE — '

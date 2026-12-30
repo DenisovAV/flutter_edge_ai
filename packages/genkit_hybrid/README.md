@@ -38,7 +38,7 @@ final router = defineHybridRouter(
   cloudPlugins: [googleAI(apiKey: apiKey)],
   policies: {
     'smart': RoutePolicy(
-      // A rule's decision is final: the classifier is not asked, no label applies.
+      // A rule that decides skips the classifier: no label applies.
       rules: [
         RouteRule.offline(isOnline: () => net.isOnline),
       ],
@@ -100,10 +100,10 @@ Built-in rules: `RouteRule.custom(name, fn)`, `RouteRule.offline(isOnline:)` (of
 on-device), `RouteRule.inputSize(maxChars:, small:, large:)`,
 `RouteRule.budget(available:, premium:, cheap:)`.
 
-Rules run before the classifier, and the first rule that decides ends the routing: a rule that sends
-a request to the cloud does so whatever label the classifier would have given it, `private`
-included. `RouteRule.inputSize` decides every request, so a policy with it never asks its
-classifier; to decide only some requests, use `RouteRule.custom` and return null for the rest.
+Rules run before the classifier, and the first rule that decides skips it: no label applies. A
+rule that sends a request to the cloud does so whatever label the classifier would have given it,
+`private` included. `RouteRule.inputSize` decides every request, so a policy with it never asks
+its classifier; to decide only some requests, use `RouteRule.custom` and return null for the rest.
 
 `HybridTarget.onDevice(…, supports: {ModelCapability.vision, …})` (or `.cloud`) declares what a
 target can do; a request that needs more moves a `prefer` decision to the first capable

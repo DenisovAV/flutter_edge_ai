@@ -628,7 +628,7 @@ final intents = DeciderRouteClassifier.load(() async {
 const maxClassifiedChars = 3000;
 final tooLongToClassify = RouteRule.custom('tooLongToClassify', (request) {
   final text = request.lastUserText;
-  if (text == null || text.length <= maxClassifiedChars) return null;
+  if (text == null || text.trim().length <= maxClassifiedChars) return null;
   return const RouteDecision.prefer(kCloud, reason: 'too long to classify');
 });
 
@@ -676,7 +676,7 @@ await router.warmUp(); // the decider and the on-device model, before the first 
 - Every other decider error fails the call, never an abstain, an input over the embedder's or the
   model's limit included. To route such a request instead, put a `RouteRule.custom` before the
   classifier that decides only when `request.lastUserText` is too long and returns null otherwise
-  (the limit is in tokens, so a character count is an estimate). Its decision is final: no label
+  (the limit is in tokens, so a character count is an estimate). It skips the classifier: no label
   applies to that request, so in a policy with a label that must stay on the device make it
   `RouteDecision.only(kOnDevice)`, not the cloud. `RouteRule.inputSize` does not fit here: it
   decides every request, so the classifier is never asked, and it counts the system prompt and the

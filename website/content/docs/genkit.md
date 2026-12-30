@@ -474,7 +474,7 @@ final router = defineHybridRouter(
   cloudPlugins: [googleAI(apiKey: apiKey)], // given to the router only
   policies: {
     'smart': RoutePolicy(
-      // A rule's decision is final: the classifier is not asked, no label applies.
+      // A rule that decides skips the classifier: no label applies.
       rules: [
         RouteRule.offline(isOnline: () => net.isOnline),
       ],
@@ -592,7 +592,7 @@ request. A decider error fails the call, never an abstain, an input over the
 embedder's or the model's limit included. To route such a request instead, put a
 `RouteRule.custom` before the classifier that decides only when
 `request.lastUserText` is too long and returns null otherwise (the limit is in
-tokens, so a character count is an estimate). Its decision is final: no label
+tokens, so a character count is an estimate). It skips the classifier: no label
 applies to that request, so in a policy with a label that must stay on the
 device make it `RouteDecision.only(kOnDevice)`, not the cloud.
 `RouteRule.inputSize` does not fit here: it decides every request, so the

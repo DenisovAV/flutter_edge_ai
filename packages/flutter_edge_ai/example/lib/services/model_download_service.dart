@@ -1,7 +1,10 @@
 import 'package:flutter/foundation.dart';
+
 import 'catalog_install.dart';
+
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_edge_ai_example/services/auth_token_service.dart';
+import 'package:flutter_edge_ai_example/utils/hugging_face_token.dart';
 import 'package:flutter_edge_ai_example/utils/platform_io_helper.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
@@ -87,9 +90,10 @@ class ModelDownloadService {
         return false;
       }
 
-      // Validate size if possible
-      final Map<String, String> headers = token.isNotEmpty
-          ? {'Authorization': 'Bearer $token'}
+      // Validate size if possible; the token goes only to Hugging Face.
+      final bearer = huggingFaceTokenFor(modelUrl, token);
+      final Map<String, String> headers = bearer != null
+          ? {'Authorization': 'Bearer $bearer'}
           : {};
 
       try {
@@ -151,8 +155,14 @@ class ModelDownloadService {
         return replaced;
       }
       // Modern API: Install inference model from network with progress tracking
+      // A token on the source is sent to whatever host the URL names, so
+      // the app passes it only for Hugging Face.
       await FlutterEdgeAi.installModel(modelType: modelType, fileType: fileType)
-          .fromNetwork(modelUrl, token: authToken, foreground: foreground)
+          .fromNetwork(
+            modelUrl,
+            token: huggingFaceTokenFor(modelUrl, authToken),
+            foreground: foreground,
+          )
           .withProgress((progress) {
             onProgress(progress.toDouble());
           })

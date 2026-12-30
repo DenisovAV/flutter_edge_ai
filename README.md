@@ -79,6 +79,7 @@ Everyone else who has contributed, and more about each maintainer:
 More: [Migration guide](packages/flutter_edge_ai/MIGRATION.md) ·
 [Desktop support](packages/flutter_edge_ai/DESKTOP_SUPPORT.md) ·
 [Contributing](packages/flutter_edge_ai/CONTRIBUTING.md).
+To report a vulnerability, see the [security policy](SECURITY.md).
 The family shipped as `flutter_gemma*` up to core 1.11.4; those names stay
 published as they are.
 

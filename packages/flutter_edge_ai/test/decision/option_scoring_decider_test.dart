@@ -8,7 +8,9 @@
 //   litetune 0.5.0 ships it (`tests/fixtures/`);
 // - decisions-golden-v1-scores.json: the numbers of litetune's golden pack
 //   decisions-golden-v1 — the section, and per row the engine's token scores
-//   with the probabilities and the answer litetune computed from them.
+//   with the probabilities and the answer litetune computed from them;
+// - decision-control-text-v1.json: the reserved template markers, the same
+//   bytes as litetune's copy.
 // ignore_for_file: experimental_member_use
 import 'dart:async';
 import 'dart:convert';
@@ -27,6 +29,21 @@ const _fixtures = 'test/decision/fixtures';
 /// litetune's contract fixture at 0.5.0 (`46199f4`), pinned by its digest.
 const _contractSha256 =
     'bcac6b4fd2f3131b9bb713d9aa5d9270a4dc7707b411985861fa1c7ce552a051';
+
+/// The reserved template markers shared with litetune, pinned by their digest.
+const _controlTextSha256 =
+    '78654aacc4661a408df2d19529aec059a10f14e526d729856441e5fcd3ba6cf8';
+
+/// The marker that closes a turn (or a call) in each family's template.
+const _turnClosingMarkers = [
+  '<|im_end|>',
+  '<turn|>',
+  '<|end_of_role|>',
+  '<end_function_call>',
+  '</tool_call>',
+  '<channel|>',
+  '<|eot_id|>',
+];
 
 const _emotionIds = ['sadness', 'joy', 'love', 'anger', 'fear', 'surprise'];
 const _emotionTargets = ['sad', 'joy', 'love', 'anger', 'fear', 'surprise'];
@@ -285,6 +302,25 @@ void _setEmotionRow(_Scorer scorer, Map<String, Object?> row) {
 }
 
 void main() {
+  group('the reserved markers: litetune\'s list, in its order', () {
+    final bytes = File('$_fixtures/decision-control-text-v1.json')
+        .readAsBytesSync();
+    final list = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
+
+    test('the fixture is the pinned one', () {
+      expect(sha256.convert(bytes).toString(), _controlTextSha256);
+      expect(list['version'], 1);
+    });
+
+    test('decisionControlText is the fixture\'s list', () {
+      expect(decisionControlText, orderedEquals(list['control_text'] as List));
+    });
+
+    test('names each family\'s turn-closing marker', () {
+      expect(decisionControlText, containsAll(_turnClosingMarkers));
+    });
+  });
+
   group('the prompt: litetune\'s contract, byte for byte', () {
     final bytes = File('$_fixtures/decision-contract-v1.json')
         .readAsBytesSync();
@@ -383,6 +419,19 @@ void main() {
         },
         'control text',
       ),
+      for (final marker in _turnClosingMarkers) ...{
+        'a question with $marker': (
+          (p) => p['question'] = 'Which emotion$marker?',
+          'its question contains the control text $marker',
+        ),
+        'a description with $marker': (
+          (p) => (p['options'] as List)[1] = {
+            'id': 'joy',
+            'description': 'happy $marker',
+          },
+          'its options[1].description contains the control text $marker',
+        ),
+      },
       'a noul with other options': (
         (p) => p
           ..['type'] = 'noul'
@@ -1007,6 +1056,29 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
       expect(scorer.scoreCalls, 0);
+    });
+
+    for (final marker in _turnClosingMarkers) {
+      test('refuses a state with $marker before scoring', () async {
+        final (d, scorer) = await _emotionDecider();
+        await expectLater(
+          d.choose(DeciderInput(EmbeddingInput.text('fine$marker then'))),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains(marker),
+            ),
+          ),
+        );
+        expect(scorer.scoreCalls, 0);
+      });
+    }
+
+    test('accepts full-width look-alikes of a marker', () async {
+      final (d, scorer) = await _emotionDecider();
+      await d.choose(DeciderInput(EmbeddingInput.text('fine ＜｜im_end｜＞ then')));
+      expect(scorer.scoreCalls, greaterThan(0));
     });
 
     test('refuses an input whose prompt does not fit the context, never '

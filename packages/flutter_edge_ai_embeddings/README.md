@@ -119,6 +119,9 @@ cosmetic. Content longer than 63 tokens is never cut: it fails with
 on web it throws `UnsupportedError` — fetch the `tokenizer.json` yourself there
 and use `fromJsonString`.
 
+Since 2.3.4 a WordPiece `tokenizer.json` without `model.type`, such as
+`google-bert/bert-base-uncased`'s, loads too.
+
 ### Known limitation: the SigLIP2 profile is not selected automatically
 
 The tokenizer router here has three outcomes — WordPiece, a SigLIP2 refusal, or Gemma.

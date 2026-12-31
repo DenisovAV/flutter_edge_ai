@@ -853,7 +853,7 @@ await ModelSync.updateModel(modelPath, modelPath, remote);
 | Several conversations per engine | yes, and `Conversation.clone()` | the same |
 | Conversation state | `getTokenCount()`, `renderMessageIntoString`, `renderPrefaceIntoString` | the same names; an `UnsupportedError` where conversations share one native conversation |
 | Low-level session | `Session`; the stop is `cancelProcess()` (Kotlin), `cancel()` (Swift) | `Session` with `cancelProcess`, text only; no `runDecodeStream`, `runTextScoring`, `getBenchmarkInfo` or `isAlive` |
-| Option scoring | `Session.runTextScoring` | `Engine.scoreTargets`: the exact log-probability of each target as a continuation |
+| Option scoring | `Session.runTextScoring` | `Engine.scoreTargets`: the exact log-probability of each target as a continuation. `sessionPerTarget: true` scores each in a session of its own; LFM2, Qwen 3.5 and a model whose file could not be read to tell need it (an `UnsupportedError` without it), the NPU is refused either way |
 | Tokenizer | — | `Engine.tokenize`, `detokenize` |
 | LoRA | `LoraConfig` (Kotlin); `loraPath`, `audioLoraPath` and `loraRank` (Swift) | `LoraConfig` on the conversation, the session and `benchmark()`; `EngineConfig.loraRank` |
 | Visual token budget | `ExperimentalFlags.visualTokenBudget`; `ConversationConfig.visualTokenBudget` (Swift) | `EngineConfig.visualTokenBudget`, `ConversationConfig.visualTokenBudget`, checked against the bundle |

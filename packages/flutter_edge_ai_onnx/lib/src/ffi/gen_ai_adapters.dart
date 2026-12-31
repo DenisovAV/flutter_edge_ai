@@ -105,7 +105,7 @@ final class SessionAdapters {
       } catch (e, st) {
         // The check's generator is gone, so nothing holds the adapter. A
         // failed unload must not hide why it was refused; `print`, because
-        // edgeAiLog is silent in release.
+        // runtimeLog is silent in release.
         try {
           _ops.unload(name);
         } catch (unloadError, unloadStack) {

@@ -1,7 +1,7 @@
 // `loadWithProviders` and `deviceType` are members of `GenAiClient` itself
 // (exported natively through the barrel's `native_exports.dart`): code that
 // holds only that type selects providers and reads the device type.
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_gen_ai_client.dart';

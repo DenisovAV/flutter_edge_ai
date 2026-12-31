@@ -2,7 +2,7 @@
 // it, shared by the engine and the Hugging Face resolver so an install and a
 // load agree on whether WebGPU runs. Web-safe: the web arm reads nothing.
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:meta/meta.dart' show visibleForTesting;
 
 import 'android_gpu_family_io.dart'
     if (dart.library.js_interop) 'android_gpu_family_web.dart'

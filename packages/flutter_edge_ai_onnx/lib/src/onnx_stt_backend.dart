@@ -6,12 +6,15 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 
+import 'core_types.dart';
 import 'ffi/gen_ai_stt_worker.dart';
 import 'ffi/load_probe_steps.dart' show pcm16MonoWav;
-import 'onnx_execution_providers.dart';
+import 'runtime/onnx_execution_providers.dart';
 import 'onnx_stt_debug.dart';
 import 'stt/onnx_stt_spec.dart';
-import 'stt/whisper_policy.dart';
+import 'runtime/runtime_types.dart';
+import 'runtime/whisper_policy.dart';
+import 'runtime_log_binding.dart';
 
 /// Speech-to-text for Whisper ORT-GenAI folders (litetune's `stt` export:
 /// `genai_config.json` of type `whisper`, `encoder.onnx`, `decoder.onnx`,
@@ -104,8 +107,9 @@ class OnnxSttBackend implements SttBackendProvider {
     final language = config.language;
     if (language != null) checkWhisperLanguageShape(language);
 
+    bindRuntimeLogToCore();
     final plan = planOnnxLoad(
-      config.preferredBackend,
+      config.preferredBackend?.runtime,
       platform: _platform,
       fallback: backendFallback,
       declared: config.preferredBackend == null
@@ -115,18 +119,19 @@ class OnnxSttBackend implements SttBackendProvider {
       gpuOff: _encoderGpuOff(genAiConfig),
     );
     final providers = {
-      for (final attempt in plan.attempts) attempt.backend: attempt.providers,
+      for (final attempt in plan.attempts)
+        attempt.backend.core: attempt.providers,
     };
     final (
       :client,
       :activeBackend,
     ) = await initializeWithBackendFallback<GenAiSttClient>(
-      backends: plan.backends,
+      backends: [for (final backend in plan.backends) backend.core],
       logTag: _logTag,
       createClient: debugOnnxSttClientFactory ?? GenAiSttClient.new,
       initializeClient: (client, backend) async {
         final reason =
-            plan.skipped[backend] ??
+            plan.skipped[backend.runtime] ??
             (verified.contains(backend)
                 ? null
                 : 'speech-to-text on ${backend.name} has not been run on '
@@ -229,7 +234,7 @@ class OnnxSttBackend implements SttBackendProvider {
             "folder's tokenizer, and another one would be silently unused",
       );
     }
-    final decoder = onnxDeclaredBackend(config) ?? PreferredBackend.cpu;
+    final decoder = onnxDeclaredBackend(config) ?? RuntimeBackend.cpu;
     final encoder = onnxSectionBackend(config, 'encoder', decoder);
     if (encoder != decoder) {
       throw UnsupportedError(
@@ -246,8 +251,8 @@ class OnnxSttBackend implements SttBackendProvider {
   /// Why a GPU attempt cannot run [config]'s Whisper encoder, or null: an
   /// encoder that keeps the CPU (its own `session_options` name none).
   static String? _encoderGpuOff(Object? config) =>
-      onnxSectionBackend(config, 'encoder', PreferredBackend.gpu) ==
-          PreferredBackend.gpu
+      onnxSectionBackend(config, 'encoder', RuntimeBackend.gpu) ==
+          RuntimeBackend.gpu
       ? null
       : "the folder's audio encoder (genai_config.json model.encoder) keeps "
             "the CPU, and ORT-GenAI 0.20.0 sets only the decoder's execution "
@@ -256,7 +261,7 @@ class OnnxSttBackend implements SttBackendProvider {
   /// A loaded model whose device is not [backend]'s: a warning, or without
   /// fallback a [BackendInitException].
   void _checkDevice(GenAiSttClient client, PreferredBackend backend) {
-    final got = onnxBackendOfDeviceType(client.deviceType);
+    final got = onnxBackendOfDeviceType(client.deviceType)?.core;
     if (got == backend) return;
     final what =
         'the model runs on ${got?.name ?? 'an unknown device'} (ORT-GenAI '

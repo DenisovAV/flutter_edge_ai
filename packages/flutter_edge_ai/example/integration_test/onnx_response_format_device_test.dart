@@ -30,7 +30,7 @@ import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
 // ignore: implementation_imports — drives the ORT-GenAI client's turns and guidance gate directly, as the host smoke does
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 // ignore: implementation_imports — builds the ONNX model over that client without going through core's install
 import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';
 import 'package:flutter_test/flutter_test.dart';

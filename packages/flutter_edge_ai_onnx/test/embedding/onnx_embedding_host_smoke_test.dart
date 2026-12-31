@@ -31,7 +31,7 @@ import 'package:flutter_edge_ai/engine.dart';
 // ignore: implementation_imports — the embeddings tokenizer router is not exported; the smoke test builds tokenizers through it
 import 'package:flutter_edge_ai_embeddings/src/tokenizer_router.dart';
 import 'package:flutter_edge_ai_onnx/src/embedding/onnx_embedding_pass.dart';
-import 'package:flutter_edge_ai_onnx/src/embedding/ort_ffi_client.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/ort_ffi_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 double _cosine(List<double> a, List<double> b) {

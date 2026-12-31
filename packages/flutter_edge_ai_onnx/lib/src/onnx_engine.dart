@@ -5,13 +5,14 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter_edge_ai/engine.dart';
 
-import 'android_gpu_family.dart';
-import 'ffi/gen_ai_client.dart';
-import 'onnx_execution_providers.dart';
+import 'runtime/android_gpu_family.dart';
+import 'core_types.dart';
+import 'gen_ai_client.dart';
+import 'runtime/onnx_execution_providers.dart';
 import 'onnx_hugging_face_resolver.dart' show OnnxHuggingFaceResolver;
 import 'onnx_inference_model.dart';
-import 'onnx_graph_reader.dart' show onnxOneImageVisionEncoder;
-import 'onnx_lora_inputs.dart';
+import 'runtime/onnx_graph_reader.dart' show onnxOneImageVisionEncoder;
+import 'runtime/onnx_lora_inputs.dart';
 import 'onnx_media.dart';
 import 'onnx_runtime_notes.dart';
 
@@ -287,8 +288,8 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
             genAiConfig,
             section,
             option: option,
-            requested: requested,
-            decoder: config.preferredBackend,
+            requested: requested.runtime,
+            decoder: config.preferredBackend?.runtime,
           )
           case final refusal?) {
         throw UnsupportedError('The ONNX model $modelDir: $refusal');
@@ -305,7 +306,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     // ORT-GenAI 0.20.0 sets the providers of the decoder only: an encoder
     // runs where its own section says, else as the decoder.
     final visionBackend = media.image
-        ? onnxSectionBackend(genAiConfig, 'vision', activeBackend)
+        ? onnxSectionBackend(genAiConfig, 'vision', activeBackend?.runtime)
         : null;
     final oneImage =
         media.oneImage ?? onnxGpuOneImage(genAiConfig, visionBackend);
@@ -320,7 +321,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
         markers: media.markers,
         visionBackend: visionBackend,
         audioBackend: media.audio
-            ? onnxSectionBackend(genAiConfig, 'speech', activeBackend)
+            ? onnxSectionBackend(genAiConfig, 'speech', activeBackend?.runtime)
             : null,
       ),
       client: client,
@@ -347,7 +348,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     required OnnxMedia media,
   }) async {
     final plan = planOnnxLoad(
-      requested,
+      requested?.runtime,
       platform: _platform,
       fallback: backendFallback,
       androidGpuFamily: _platform == 'android' ? androidGpuFamily() : null,
@@ -356,7 +357,8 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
     );
     final first = _clientFactory();
     final providers = {
-      for (final attempt in plan.attempts) attempt.backend: attempt.providers,
+      for (final attempt in plan.attempts)
+        attempt.backend.core: attempt.providers,
     };
     var created = 0;
     final (
@@ -366,11 +368,11 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
       // A skipped backend goes through core's skip path, as LiteRT-LM's
       // absent accelerators do: no attempt while backends are left, the
       // load's one failed attempt when it is the only one.
-      backends: plan.backends,
+      backends: [for (final backend in plan.backends) backend.core],
       logTag: _logTag,
       createClient: () => created++ == 0 ? first : _clientFactory(),
       initializeClient: (client, backend) async {
-        final reason = plan.skipped[backend];
+        final reason = plan.skipped[backend.runtime];
         if (reason != null) throw _BackendNotBuiltIn(reason);
         await loadGenAiModel(
           client,
@@ -427,7 +429,7 @@ class OnnxEngine implements InferenceEngineProvider, HuggingFaceResolverSource {
   /// without fallback, a [BackendInitException].
   PreferredBackend? _checkDevice(GenAiClient client, PreferredBackend backend) {
     final deviceType = client.deviceType;
-    final got = onnxBackendOfDeviceType(deviceType);
+    final got = onnxBackendOfDeviceType(deviceType)?.core;
     if (got == backend) return got;
     final what = got == null
         ? 'ORT-GenAI reports the device type '

@@ -12,8 +12,8 @@ import 'package:flutter_edge_ai/engine.dart'
         sanitizeHfDirName;
 
 import 'hf/hf_fetch_types.dart';
-import 'android_gpu_family.dart';
-import 'onnx_execution_providers.dart' show onnxWebGpuOffReason;
+import 'runtime/android_gpu_family.dart';
+import 'runtime/onnx_execution_providers.dart' show onnxWebGpuOffReason;
 import 'hf/hf_fetch_web.dart' if (dart.library.io) 'hf/hf_fetch_io.dart';
 
 /// [HuggingFaceResolver] for ONNX (ORT-GenAI) models.

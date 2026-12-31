@@ -11,7 +11,8 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 
-import 'ffi/gen_ai_client.dart';
+import 'core_types.dart';
+import 'gen_ai_client.dart';
 import 'onnx_media.dart';
 import 'onnx_sampling.dart';
 import 'onnx_session.dart';
@@ -100,12 +101,12 @@ base class OnnxInferenceModel extends InferenceModel {
   /// section declares, else the decoder's (ORT-GenAI 0.20.0 sets the
   /// providers of the decoder only); null for a model loaded without images.
   @override
-  PreferredBackend? get activeVisionBackend => _media.visionBackend;
+  PreferredBackend? get activeVisionBackend => _media.visionBackend?.core;
 
   /// The backend the audio encoder runs on, as [activeVisionBackend]; null
   /// for a model loaded without audio.
   @override
-  PreferredBackend? get activeAudioBackend => _media.audioBackend;
+  PreferredBackend? get activeAudioBackend => _media.audioBackend?.core;
 
   OnnxMedia _sessionMedia(bool? image, bool? audio) =>
       onnxSessionMedia(_media, image: image, audio: audio);

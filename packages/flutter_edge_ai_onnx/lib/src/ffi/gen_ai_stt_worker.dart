@@ -9,11 +9,10 @@ import 'dart:io' show Platform;
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter_edge_ai/engine.dart'
-    show EdgeAiLogLevel, edgeAiLogLevel;
+import 'package:meta/meta.dart' show visibleForTesting;
 
-import '../stt/whisper_policy.dart' show checkWhisperMultilingual;
+import '../runtime/runtime_log.dart';
+import '../runtime/whisper_policy.dart' show checkWhisperMultilingual;
 import 'gen_ai_client.dart' show genAiLibsDirEnvVar;
 import 'gen_ai_stt_ffi.dart' show ffiSttWorkerEntry;
 
@@ -44,7 +43,7 @@ final class GenAiSttWorkerInit {
   /// the bundled ones.
   final String? libsDir;
 
-  final EdgeAiLogLevel logLevel;
+  final RuntimeLogLevel logLevel;
 }
 
 /// The native side the worker loop drives: the FFI engine in production
@@ -142,7 +141,7 @@ Future<void> serveGenAiSttWorker(
   GenAiSttWorkerInit init,
   GenAiSttEngine engine,
 ) async {
-  edgeAiLogLevel = init.logLevel;
+  runtimeLogLevel = init.logLevel;
   try {
     engine.load();
     // Before any probe: a wrong checkpoint is refused as such, not read as a
@@ -284,7 +283,7 @@ class GenAiSttClient {
           providers: providers,
           probe: probe,
           libsDir: libsDir ?? _envLibsDir,
-          logLevel: edgeAiLogLevel,
+          logLevel: currentRuntimeLogLevel(),
         ),
         onError: fromWorker.sendPort,
         onExit: fromWorker.sendPort,

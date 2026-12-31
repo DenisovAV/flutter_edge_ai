@@ -4,7 +4,7 @@
 // a turn's end is told from what the generator says.
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_turns.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart' show AfterTurn;
 import 'package:flutter_test/flutter_test.dart';
@@ -486,7 +486,7 @@ void main() {
           length: 512,
           contextWindow: 512,
         ),
-        TurnEnd.contextLimit,
+        RuntimeTurnEnd.contextLimit,
       );
       expect(
         classifyTurnEnd(
@@ -495,7 +495,7 @@ void main() {
           length: 511,
           contextWindow: 512,
         ),
-        TurnEnd.endOfSequence,
+        RuntimeTurnEnd.endOfSequence,
       );
     });
 
@@ -507,7 +507,7 @@ void main() {
           length: 100,
           contextWindow: 512,
         ),
-        TurnEnd.outputLimit,
+        RuntimeTurnEnd.outputLimit,
       );
       expect(
         classifyTurnEnd(
@@ -516,7 +516,7 @@ void main() {
           length: 512,
           contextWindow: 512,
         ),
-        TurnEnd.stopped,
+        RuntimeTurnEnd.stopped,
       );
     });
   });

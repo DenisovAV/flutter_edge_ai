@@ -12,10 +12,10 @@ import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_stt_ffi.dart'
     show whisperTextAt;
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_stt_worker.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/load_probe_steps.dart';
-import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/onnx_execution_providers.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_stt_backend.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_stt_debug.dart';
-import 'package:flutter_edge_ai_onnx/src/stt/whisper_policy.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/whisper_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A main-side client with no worker: records each load and answers as told.

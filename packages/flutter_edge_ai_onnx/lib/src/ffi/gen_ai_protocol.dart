@@ -16,8 +16,8 @@
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai/engine.dart' show EdgeAiLogLevel, TurnEnd;
-
+import '../runtime/runtime_log.dart' show RuntimeLogLevel;
+import '../runtime/runtime_types.dart';
 import 'gen_ai_client.dart' show GenAiTurn;
 
 /// Initial message sent to the worker isolate at spawn time.
@@ -41,7 +41,7 @@ class WorkerInit {
   /// empty clears them (CPU), else exactly these, in order.
   final List<String>? providers;
   final String? libsDir;
-  final EdgeAiLogLevel logLevel;
+  final RuntimeLogLevel logLevel;
 
   /// Whether the model is loaded to take images ([image]) or audio
   /// ([audio]): either creates its multimodal processor at load, and has
@@ -135,11 +135,11 @@ class GenerateDone {
   });
   final int id;
 
-  /// How the turn ended: [TurnEnd.endOfSequence], [TurnEnd.outputLimit] or
-  /// [TurnEnd.contextLimit] from the engine, [TurnEnd.stopped] after a
-  /// [StopSignal] or a [ResetSessionRequest], [TurnEnd.closed] after a
+  /// How the turn ended: [RuntimeTurnEnd.endOfSequence], [RuntimeTurnEnd.outputLimit] or
+  /// [RuntimeTurnEnd.contextLimit] from the engine, [RuntimeTurnEnd.stopped] after a
+  /// [StopSignal] or a [ResetSessionRequest], [RuntimeTurnEnd.closed] after a
   /// [Close].
-  final TurnEnd end;
+  final RuntimeTurnEnd end;
   final int promptTokens;
   final int generatedTokens;
   final int decodeMs;
@@ -170,9 +170,9 @@ class GenerateError {
   /// The turn's images or audio could not be read (`GenAiMediaRefusedException`).
   final bool badMedia;
 
-  /// [TurnEnd.contextLimit] when the prompt did not fit the context window;
+  /// [RuntimeTurnEnd.contextLimit] when the prompt did not fit the context window;
   /// null for any other failure.
-  final TurnEnd? end;
+  final RuntimeTurnEnd? end;
 }
 
 /// Main → worker: stop [sessionId]'s generation, if it is the one in flight

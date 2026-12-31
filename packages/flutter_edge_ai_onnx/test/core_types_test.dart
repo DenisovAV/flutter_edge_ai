@@ -1,0 +1,79 @@
+// Where the runtime side's types meet core's: an app that drives the public
+// `GenAiFfiClient` sees core's types only.
+@TestOn('vm')
+library;
+
+import 'dart:convert';
+
+import 'package:flutter_edge_ai/engine.dart';
+import 'package:flutter_edge_ai_onnx/src/core_types.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_log.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'fakes/fake_gen_ai_worker.dart';
+
+void main() {
+  test('each backend and turn end maps to the one of its name', () {
+    expect(
+      RuntimeBackend.values.map((b) => b.core.name),
+      RuntimeBackend.values.map((b) => b.name),
+    );
+    expect(
+      PreferredBackend.values.map((b) => b.runtime.name),
+      PreferredBackend.values.map((b) => b.name),
+    );
+    expect(
+      RuntimeTurnEnd.values.map((e) => e.core.name),
+      TurnEnd.values.map((e) => e.name),
+    );
+  });
+
+  test("a refused prompt fails generate() with core's exception", () async {
+    final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+    addTearDown(client.shutdown);
+    await client.load('model');
+    await expectLater(
+      client
+          .generate(
+            GenAiTurn(
+              userContent: jsonEncode({'contextFull': true}),
+              isFirstTurn: true,
+            ),
+          )
+          .drain<void>(),
+      throwsA(isA<ContextLimitException>()),
+    );
+  });
+
+  test("withCoreErrors keeps the stack and every other error", () async {
+    final stack = StackTrace.fromString('here');
+    Object? error;
+    StackTrace? seen;
+    withCoreErrors(
+      Stream.error(const RuntimeContextLimitException('full'), stack),
+    ).listen(null, onError: (Object e, StackTrace s) => (error, seen) = (e, s));
+    await pumpEventQueue();
+    expect(error, isA<ContextLimitException>());
+    expect((error! as ContextLimitException).message, 'full');
+    expect('$seen', 'here');
+
+    final other = StateError('other');
+    await expectLater(withCoreErrors(Stream.error(other)), emitsError(other));
+  });
+
+  test("a client's workers log at core's level", () {
+    final level = edgeAiLogLevel;
+    addTearDown(() => edgeAiLogLevel = level);
+    GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+    for (final (core, runtime) in [
+      (EdgeAiLogLevel.none, RuntimeLogLevel.none),
+      (EdgeAiLogLevel.info, RuntimeLogLevel.info),
+      (EdgeAiLogLevel.verbose, RuntimeLogLevel.verbose),
+    ]) {
+      edgeAiLogLevel = core;
+      expect(currentRuntimeLogLevel(), runtime);
+    }
+  });
+}

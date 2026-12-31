@@ -12,7 +12,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_onnx/src/embedding/ort_client.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/ort_client.dart';
 import 'package:flutter_edge_ai_onnx/src/web/onnx_web_embedding_pass.dart';
 import 'package:flutter_test/flutter_test.dart';
 

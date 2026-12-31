@@ -91,7 +91,7 @@
 //   message — media ORT-GenAI could not load or process.
 // - `throwUnprintable`: the turn throws an error whose `toString` throws, so
 //   serving it fails and the serving loop itself throws.
-// - `end`: the name of the [TurnEnd] a turn that ran its chunks reports
+// - `end`: the name of the [RuntimeTurnEnd] a turn that ran its chunks reports
 //   (default `endOfSequence`); a turn a stop cut short reports `stopped`.
 // - `contextFull`: the turn throws [GenAiContextFullException] before its
 //   first chunk — a prompt that does not fit.
@@ -129,7 +129,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_adapters.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_protocol.dart';
@@ -380,7 +380,7 @@ class _ScriptedEngine implements GenAiWorkerEngine {
       // but the function must still return on every path.
       return const GenAiTurnResult(
         GenAiGenerationStats(promptTokens: 0, generatedTokens: 0, decodeMs: 0),
-        TurnEnd.closed,
+        RuntimeTurnEnd.closed,
       );
     }
     final chunks = script == null
@@ -485,10 +485,10 @@ class _ScriptedEngine implements GenAiWorkerEngine {
         decodeMs: generated,
       ),
       stopped
-          ? TurnEnd.stopped
+          ? RuntimeTurnEnd.stopped
           : scriptedEnd is String
-          ? TurnEnd.values.byName(scriptedEnd)
-          : TurnEnd.endOfSequence,
+          ? RuntimeTurnEnd.values.byName(scriptedEnd)
+          : RuntimeTurnEnd.endOfSequence,
     );
   }
 

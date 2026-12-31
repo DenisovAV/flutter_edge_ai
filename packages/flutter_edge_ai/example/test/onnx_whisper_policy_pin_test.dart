@@ -5,7 +5,7 @@
 // test holds the two copies equal. A change to one fails here until the
 // other follows.
 // ignore: implementation_imports — the ONNX backend's copy of the Whisper decoding
-import 'package:flutter_edge_ai_onnx/src/stt/whisper_policy.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/whisper_policy.dart';
 // ignore: implementation_imports — speech's Whisper profile, the copy it is held to
 import 'package:flutter_edge_ai_speech/src/model/stt_model_profile.dart';
 // ignore: implementation_imports — the profile's token references, to compare them

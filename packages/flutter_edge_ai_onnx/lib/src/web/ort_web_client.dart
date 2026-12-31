@@ -16,7 +16,7 @@ library;
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 
-import '../embedding/ort_client.dart';
+import '../runtime/ort_client.dart';
 
 /// `window.ortReady` — a Promise that resolves once `window.ort` is set.
 @JS('ortReady')

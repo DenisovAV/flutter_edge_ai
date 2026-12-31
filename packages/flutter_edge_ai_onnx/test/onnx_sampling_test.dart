@@ -1,5 +1,6 @@
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_sampling.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/onnx_search_options.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

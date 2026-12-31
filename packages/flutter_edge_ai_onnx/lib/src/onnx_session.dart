@@ -9,7 +9,7 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'chat_messages.dart';
-import 'ffi/gen_ai_client.dart';
+import 'gen_ai_client.dart';
 import 'onnx_media.dart';
 import 'onnx_sampling.dart';
 

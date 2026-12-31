@@ -40,18 +40,19 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart' as pkg_ffi;
-import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter_edge_ai/engine.dart';
+import 'package:meta/meta.dart' show visibleForTesting;
 import 'package:mutex/mutex.dart';
 
-import '../onnx_sampling.dart';
+import '../runtime/onnx_execution_providers.dart' show onnxDeclaredBackend;
+import '../runtime/onnx_media.dart';
+import '../runtime/onnx_search_options.dart';
+import '../runtime/runtime_log.dart';
+import '../runtime/runtime_types.dart';
 import 'gen_ai_adapters.dart';
 import 'gen_ai_native.dart';
 import 'gen_ai_protocol.dart';
 import 'gen_ai_turns.dart';
 import 'gen_ai_worker.dart';
-import '../onnx_execution_providers.dart' show onnxDeclaredBackend;
-import '../onnx_media.dart';
 import 'load_probe_steps.dart';
 import 'ort_genai_bindings.g.dart';
 import 'tokenizer_special_tokens.dart';
@@ -455,7 +456,7 @@ class GenAiFfiClient implements GenAiClient {
           libsDir: (envLibsDir != null && envLibsDir.isNotEmpty)
               ? envLibsDir
               : null,
-          logLevel: edgeAiLogLevel,
+          logLevel: currentRuntimeLogLevel(),
           image: media.image,
           audio: media.audio,
         ),
@@ -545,15 +546,18 @@ class GenAiFfiClient implements GenAiClient {
       _streamSession.remove(msg.id);
       _turnReports
           .remove(msg.id)
-          ?.complete(msg.end ?? TurnEnd.closed, imagesHeld: msg.imagesHeld);
+          ?.complete(
+            msg.end ?? RuntimeTurnEnd.closed,
+            imagesHeld: msg.imagesHeld,
+          );
       final controller = _activeStreams.remove(msg.id);
       // A refused input — a prompt that did not fit, nothing of it kept — is
-      // core's ContextLimitException, with end contextLimit; media ORT-GenAI
+      // a RuntimeContextLimitException, with end contextLimit; media ORT-GenAI
       // could not read, an ArgumentError on the message; any other failure
       // is a StateError.
       controller?.addError(
-        msg.end == TurnEnd.contextLimit
-            ? ContextLimitException(msg.error)
+        msg.end == RuntimeTurnEnd.contextLimit
+            ? RuntimeContextLimitException(msg.error)
             : msg.badMedia
             ? ArgumentError(msg.error, 'message')
             : StateError(msg.error),
@@ -714,7 +718,7 @@ class GenAiFfiClient implements GenAiClient {
 
   void _failAllPending(StateError error) {
     for (final report in _turnReports.values) {
-      report.complete(TurnEnd.closed);
+      report.complete(RuntimeTurnEnd.closed);
     }
     _turnReports.clear();
     for (final id in _activeStreams.keys.toList()) {
@@ -749,17 +753,17 @@ class GenAiFfiClient implements GenAiClient {
   /// [generate], guided by [guidance] (a JSON schema) when it is set, with
   /// how the turn ended. The end completes once the worker has answered —
   /// after a cancelled subscription too — and never with an error: a failed
-  /// turn puts its error on the text — [ContextLimitException] with end
-  /// [TurnEnd.contextLimit] when the prompt did not fit, a [StateError] with
-  /// end [TurnEnd.closed] otherwise. The metrics complete with the end: null
+  /// turn puts its error on the text — [RuntimeContextLimitException] with end
+  /// [RuntimeTurnEnd.contextLimit] when the prompt did not fit, a [StateError] with
+  /// end [RuntimeTurnEnd.closed] otherwise. The metrics complete with the end: null
   /// for a turn that failed, was stopped or never ran. So does `imagesHeld`,
   /// the images the session's history holds once the worker settled the
   /// turn: null for a turn the worker never ran — never sent, a send that
   /// threw, a [Close] that overtook it — or whose worker died.
   ({
     Stream<String> text,
-    Future<TurnEnd> end,
-    Future<TurnMetrics?> metrics,
+    Future<RuntimeTurnEnd> end,
+    Future<RuntimeTurnMetrics?> metrics,
     Future<int?> imagesHeld,
   })
   _startTurn(
@@ -850,7 +854,7 @@ class GenAiFfiClient implements GenAiClient {
     required void Function(int id) onSent,
   }) async {
     if (_closed || !_loaded) {
-      report.complete(TurnEnd.closed);
+      report.complete(RuntimeTurnEnd.closed);
       controller.addError(_unusable('GenAiFfiClient is not loaded'));
       await controller.close();
       return;
@@ -869,7 +873,7 @@ class GenAiFfiClient implements GenAiClient {
     if (cancelled()) {
       // The consumer is gone: nobody is left to tell.
       _mutex.release();
-      report.complete(TurnEnd.stopped);
+      report.complete(RuntimeTurnEnd.stopped);
       await controller.close();
       return;
     }
@@ -879,7 +883,7 @@ class GenAiFfiClient implements GenAiClient {
     // success.
     if (_closed) {
       _mutex.release();
-      report.complete(TurnEnd.closed);
+      report.complete(RuntimeTurnEnd.closed);
       controller.addError(_unusable('GenAiFfiClient shut down'));
       await controller.close();
       return;
@@ -887,7 +891,7 @@ class GenAiFfiClient implements GenAiClient {
     if ((session != null && _released.contains(session)) ||
         lane != _lane(session)) {
       _mutex.release();
-      report.complete(TurnEnd.closed);
+      report.complete(RuntimeTurnEnd.closed);
       controller.addError(
         StateError('ONNX session ${session ?? '(createSession)'} was closed'),
       );
@@ -897,7 +901,7 @@ class GenAiFfiClient implements GenAiClient {
     if (stopped) {
       // A stop was filed while this turn waited behind another session's.
       _mutex.release();
-      report.complete(TurnEnd.stopped);
+      report.complete(RuntimeTurnEnd.stopped);
       await controller.close();
       return;
     }
@@ -912,7 +916,7 @@ class GenAiFfiClient implements GenAiClient {
     final commandPort = _commandPort;
     if (_closed || commandPort == null) {
       _mutex.release();
-      report.complete(TurnEnd.closed);
+      report.complete(RuntimeTurnEnd.closed);
       controller.addError(_unusable('GenAiFfiClient shut down'));
       await controller.close();
       return;
@@ -945,7 +949,7 @@ class GenAiFfiClient implements GenAiClient {
       _streamSession.remove(id);
       _streamDone.remove(id);
       _turnReports.remove(id);
-      report.complete(TurnEnd.closed);
+      report.complete(RuntimeTurnEnd.closed);
       _mutex.release();
     }
   }
@@ -1110,7 +1114,7 @@ class GenAiFfiClient implements GenAiClient {
     );
   }
 
-  /// `print`, not [edgeAiLog]: edgeAiLog is silent in release, and release is
+  /// `print`, not [runtimeLog]: runtimeLog is silent in release, and release is
   /// where a leaked native model or a hung shutdown gets debugged. Both are
   /// abnormal, so this costs nothing in the normal case.
   static void _warn(String message) {
@@ -1221,8 +1225,8 @@ Future<int?> genAiContextTokens(GenAiClient client, {int? sessionId}) async =>
 /// than [GenAiFfiClient] gives no report (null future).
 ({
   Stream<String> text,
-  Future<TurnEnd>? end,
-  Future<TurnMetrics?>? metrics,
+  Future<RuntimeTurnEnd>? end,
+  Future<RuntimeTurnMetrics?>? metrics,
   Future<int?>? imagesHeld,
 })
 startGenAiTurn(
@@ -1272,8 +1276,8 @@ final class _TurnReport {
   /// When the turn's first text arrived.
   Duration? firstText;
 
-  final Completer<TurnEnd> end = Completer();
-  final Completer<TurnMetrics?> metrics = Completer();
+  final Completer<RuntimeTurnEnd> end = Completer();
+  final Completer<RuntimeTurnMetrics?> metrics = Completer();
 
   /// The worker's count of the images the session's history holds after
   /// the turn; null when the worker never ran it.
@@ -1282,14 +1286,18 @@ final class _TurnReport {
   /// Completes all three, once; [stats] is null for a turn that failed or
   /// never ran, and not reported for one that was stopped; [imagesHeld] is
   /// null for a turn the worker never ran.
-  void complete(TurnEnd how, {GenAiGenerationStats? stats, int? imagesHeld}) {
+  void complete(
+    RuntimeTurnEnd how, {
+    GenAiGenerationStats? stats,
+    int? imagesHeld,
+  }) {
     if (end.isCompleted) return;
     this.imagesHeld.complete(imagesHeld);
     end.complete(how);
     metrics.complete(
-      stats == null || how == TurnEnd.stopped
+      stats == null || how == RuntimeTurnEnd.stopped
           ? null
-          : TurnMetrics(
+          : RuntimeTurnMetrics(
               inputTokens: stats.promptTokens,
               outputTokens: stats.generatedTokens,
               timeToFirstToken: firstText,
@@ -1307,8 +1315,8 @@ final class _TurnReport {
 bool promptFits(int used, int promptTokens, int contextWindow) =>
     used + promptTokens < contextWindow;
 
-/// What a guided session sends ORT-GenAI for [format]: its schema, in the
-/// caller's key order, plus llguidance's own `x-guidance` options, which
+/// What a guided session sends ORT-GenAI for its [schema]: the schema,
+/// in the caller's key order, plus llguidance's own `x-guidance` options, which
 /// llguidance reads and removes before it compiles the schema.
 ///
 /// llguidance's JSON grammar allows any run of whitespace between tokens by
@@ -1318,8 +1326,8 @@ bool promptFits(int used, int promptTokens, int contextWindow) =>
 /// the separators are the ones models write unguided (`", "`, `": "`), and
 /// the only way on is the value's next token. Core validates the reply
 /// against the caller's own schema; this changes nothing it checks.
-String genAiGuidanceSchema(JsonSchemaResponseFormat format) => jsonEncode({
-  ...format.schema,
+String genAiGuidanceSchema(Map<String, Object?> schema) => jsonEncode({
+  ...schema,
   'x-guidance': const {
     'whitespace_flexible': false,
     'item_separator': ', ',
@@ -1589,7 +1597,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
       return false;
     }
     final declared = onnxDeclaredBackend(config);
-    return declared != null && declared != PreferredBackend.cpu;
+    return declared != null && declared != RuntimeBackend.cpu;
   }
 
   /// A prompt of at least loadProbeMinPromptTokens tokens, rendered through
@@ -1665,7 +1673,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         audios: audios,
       ).inputs;
     } on GenAiContextFullException catch (e) {
-      edgeAiLog('[GenAiFfiClient/worker] the load probe ran no encoder: $e');
+      runtimeLog('[GenAiFfiClient/worker] the load probe ran no encoder: $e');
       return;
     }
     ffi.Pointer<OgaGenerator>? generator;
@@ -1684,7 +1692,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         isDone: () => oga.OgaGenerator_IsDone(gen),
         onDoneBeforeDecode: () {},
       );
-      edgeAiLog(
+      runtimeLog(
         '[GenAiFfiClient/worker] encoder probe on $_deviceType: '
         '${[if (images.isNotEmpty) 'image', if (audios.isNotEmpty) 'audio'].join(' + ')} '
         'in ${watch.elapsedMilliseconds} ms',
@@ -1993,7 +2001,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
         contextWindow: _init.contextWindow,
       );
       final endToken = lastToken;
-      if (end == TurnEnd.endOfSequence && endToken != null) {
+      if (end == RuntimeTurnEnd.endOfSequence && endToken != null) {
         _turns.finished(endToken);
       }
       return GenAiTurnResult(
@@ -2296,7 +2304,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   void _noteContinuationFallback() {
     if (_continuationNoted) return;
     _continuationNoted = true;
-    // `print`: edgeAiLog is silent in release.
+    // `print`: runtimeLog is silent in release.
     // ignore: avoid_print
     print(
       '[flutter_edge_ai_onnx] WARNING: the chat template of this model '
@@ -2465,7 +2473,7 @@ final class _FfiGenAiEngine implements GenAiWorkerEngine {
   void _reportRewindFailure(Object error) {
     if (_rewindFailureReported) return;
     _rewindFailureReported = true;
-    // `print`: edgeAiLog is silent in release.
+    // `print`: runtimeLog is silent in release.
     // ignore: avoid_print
     print(
       '[flutter_edge_ai_onnx] WARNING: ORT-GenAI could not rewind this model '

@@ -5,7 +5,7 @@ import 'dart:ffi' as ffi;
 import 'dart:io';
 
 import 'package:ffi/ffi.dart';
-import 'package:flutter_edge_ai_onnx/src/embedding/ort_ffi_client.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/ort_ffi_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/ort_telemetry.dart';
 import 'package:flutter_test/flutter_test.dart';
 

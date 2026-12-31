@@ -7,9 +7,10 @@ import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_runtime_notes.dart';
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
-import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/onnx_execution_providers.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_gen_ai_client.dart';
@@ -135,8 +136,8 @@ void main() {
         'generic .litertlm', () {
       final plan = planOnnxLoad(null, platform: 'macos', fallback: true);
       expect(plan.attempts.map((a) => a.backend), [
-        PreferredBackend.gpu,
-        PreferredBackend.cpu,
+        RuntimeBackend.gpu,
+        RuntimeBackend.cpu,
       ]);
       expect(plan.attempts.map((a) => a.providers), [
         [onnxWebGpuProvider],
@@ -150,35 +151,35 @@ void main() {
         null,
         platform: 'macos',
         fallback: true,
-        declared: PreferredBackend.cpu,
+        declared: RuntimeBackend.cpu,
       );
       expect(cpuFirst.attempts.map((a) => a.backend), [
-        PreferredBackend.cpu,
-        PreferredBackend.gpu,
+        RuntimeBackend.cpu,
+        RuntimeBackend.gpu,
       ]);
       final npuFirst = planOnnxLoad(
         null,
         platform: 'macos',
         fallback: true,
-        declared: PreferredBackend.npu,
+        declared: RuntimeBackend.npu,
       );
       // Unset asked for nothing: what cannot run here is left out, not
       // skipped with a notice.
       expect(npuFirst.skipped, isEmpty);
-      expect(npuFirst.backends, [PreferredBackend.gpu, PreferredBackend.cpu]);
+      expect(npuFirst.backends, [RuntimeBackend.gpu, RuntimeBackend.cpu]);
       expect(npuFirst.attempts.map((a) => a.backend), [
-        PreferredBackend.gpu,
-        PreferredBackend.cpu,
+        RuntimeBackend.gpu,
+        RuntimeBackend.cpu,
       ]);
       final gpuFirst = planOnnxLoad(
         null,
         platform: 'macos',
         fallback: true,
-        declared: PreferredBackend.gpu,
+        declared: RuntimeBackend.gpu,
       );
       expect(gpuFirst.attempts.map((a) => a.backend), [
-        PreferredBackend.gpu,
-        PreferredBackend.cpu,
+        RuntimeBackend.gpu,
+        RuntimeBackend.cpu,
       ]);
     });
 
@@ -186,42 +187,42 @@ void main() {
         'nothing skipped', () {
       for (final platform in ['linux', 'windows', 'ios']) {
         final plan = planOnnxLoad(null, platform: platform, fallback: true);
-        expect(plan.backends, [PreferredBackend.cpu], reason: platform);
+        expect(plan.backends, [RuntimeBackend.cpu], reason: platform);
         expect(plan.skipped, isEmpty, reason: platform);
         final declaredGpu = planOnnxLoad(
           null,
           platform: platform,
           fallback: true,
-          declared: PreferredBackend.gpu,
+          declared: RuntimeBackend.gpu,
         );
-        expect(declaredGpu.backends, [PreferredBackend.cpu], reason: platform);
+        expect(declaredGpu.backends, [RuntimeBackend.cpu], reason: platform);
         expect(declaredGpu.skipped, isEmpty, reason: platform);
       }
     });
 
     test('unset without the fallback: the first of that order only', () {
       final linux = planOnnxLoad(null, platform: 'linux', fallback: false);
-      expect(linux.attempts.single.backend, PreferredBackend.cpu);
+      expect(linux.attempts.single.backend, RuntimeBackend.cpu);
       expect(linux.skipped, isEmpty);
       final mac = planOnnxLoad(null, platform: 'macos', fallback: false);
-      expect(mac.attempts.single.backend, PreferredBackend.gpu);
+      expect(mac.attempts.single.backend, RuntimeBackend.gpu);
       final declaredCpu = planOnnxLoad(
         null,
         platform: 'linux',
         fallback: false,
-        declared: PreferredBackend.cpu,
+        declared: RuntimeBackend.cpu,
       );
-      expect(declaredCpu.attempts.single.backend, PreferredBackend.cpu);
+      expect(declaredCpu.attempts.single.backend, RuntimeBackend.cpu);
     });
 
     test('an explicit request ignores what the config declares', () {
       final plan = planOnnxLoad(
-        PreferredBackend.cpu,
+        RuntimeBackend.cpu,
         platform: 'macos',
         fallback: true,
-        declared: PreferredBackend.gpu,
+        declared: RuntimeBackend.gpu,
       );
-      expect(plan.attempts.single.backend, PreferredBackend.cpu);
+      expect(plan.attempts.single.backend, RuntimeBackend.cpu);
     });
   });
 
@@ -241,7 +242,7 @@ void main() {
             {'webgpu': <String, Object?>{}},
           ]),
         ),
-        PreferredBackend.gpu,
+        RuntimeBackend.gpu,
       );
       expect(
         onnxDeclaredBackend(
@@ -250,7 +251,7 @@ void main() {
             {'webgpu': <String, Object?>{}},
           ]),
         ),
-        PreferredBackend.gpu,
+        RuntimeBackend.gpu,
       );
       expect(
         onnxDeclaredBackend(
@@ -258,7 +259,7 @@ void main() {
             {'dml': <String, Object?>{}},
           ]),
         ),
-        PreferredBackend.gpu,
+        RuntimeBackend.gpu,
       );
       expect(
         onnxDeclaredBackend(
@@ -266,7 +267,7 @@ void main() {
             {'QNN': <String, Object?>{}},
           ]),
         ),
-        PreferredBackend.npu,
+        RuntimeBackend.npu,
       );
       expect(
         onnxDeclaredBackend(
@@ -274,7 +275,7 @@ void main() {
             {'cpu': <String, Object?>{}},
           ]),
         ),
-        PreferredBackend.cpu,
+        RuntimeBackend.cpu,
       );
     });
 
@@ -297,24 +298,24 @@ void main() {
 
     test('cpu clears the providers', () {
       final plan = planOnnxLoad(
-        PreferredBackend.cpu,
+        RuntimeBackend.cpu,
         platform: 'linux',
         fallback: true,
       );
-      expect(plan.attempts.single.backend, PreferredBackend.cpu);
+      expect(plan.attempts.single.backend, RuntimeBackend.cpu);
       expect(plan.attempts.single.providers, isEmpty);
     });
 
     for (final platform in ['macos']) {
       test('gpu on $platform is WebGPU, then the CPU', () {
         final plan = planOnnxLoad(
-          PreferredBackend.gpu,
+          RuntimeBackend.gpu,
           platform: platform,
           fallback: true,
         );
         expect(plan.attempts.map((a) => a.backend), [
-          PreferredBackend.gpu,
-          PreferredBackend.cpu,
+          RuntimeBackend.gpu,
+          RuntimeBackend.cpu,
         ]);
         expect(plan.attempts.first.providers, [onnxWebGpuProvider]);
         expect(plan.attempts.last.providers, isEmpty);
@@ -325,57 +326,57 @@ void main() {
     for (final platform in ['linux', 'windows', 'ios']) {
       test('gpu on $platform is skipped: no GPU provider in that build', () {
         final plan = planOnnxLoad(
-          PreferredBackend.gpu,
+          RuntimeBackend.gpu,
           platform: platform,
           fallback: true,
         );
-        expect(plan.attempts.map((a) => a.backend), [PreferredBackend.cpu]);
-        expect(plan.skipped.keys, [PreferredBackend.gpu]);
-        expect(plan.skipped[PreferredBackend.gpu], contains(platform));
+        expect(plan.attempts.map((a) => a.backend), [RuntimeBackend.cpu]);
+        expect(plan.skipped.keys, [RuntimeBackend.gpu]);
+        expect(plan.skipped[RuntimeBackend.gpu], contains(platform));
       });
     }
 
     test('npu is always skipped, then gpu\'s attempts', () {
       final plan = planOnnxLoad(
-        PreferredBackend.npu,
+        RuntimeBackend.npu,
         platform: 'macos',
         fallback: true,
       );
-      expect(plan.skipped.keys, [PreferredBackend.npu]);
+      expect(plan.skipped.keys, [RuntimeBackend.npu]);
       expect(plan.attempts.map((a) => a.backend), [
-        PreferredBackend.gpu,
-        PreferredBackend.cpu,
+        RuntimeBackend.gpu,
+        RuntimeBackend.cpu,
       ]);
     });
 
     test('without fallback: the request alone, or nothing', () {
       expect(
         planOnnxLoad(
-          PreferredBackend.gpu,
+          RuntimeBackend.gpu,
           platform: 'macos',
           fallback: false,
         ).attempts.map((a) => a.backend),
-        [PreferredBackend.gpu],
+        [RuntimeBackend.gpu],
       );
       final linux = planOnnxLoad(
-        PreferredBackend.gpu,
+        RuntimeBackend.gpu,
         platform: 'linux',
         fallback: false,
       );
       expect(linux.attempts, isEmpty);
-      expect(linux.skipped.keys, [PreferredBackend.gpu]);
+      expect(linux.skipped.keys, [RuntimeBackend.gpu]);
       final npu = planOnnxLoad(
-        PreferredBackend.npu,
+        RuntimeBackend.npu,
         platform: 'macos',
         fallback: false,
       );
       expect(npu.attempts, isEmpty);
-      expect(npu.skipped.keys, [PreferredBackend.npu]);
+      expect(npu.skipped.keys, [RuntimeBackend.npu]);
     });
   });
 
   test('onnxBackendOfDeviceType maps ORT-GenAI 0.20\'s device names', () {
-    expect(onnxBackendOfDeviceType('CPU'), PreferredBackend.cpu);
+    expect(onnxBackendOfDeviceType('CPU'), RuntimeBackend.cpu);
     for (final gpu in [
       'WebGPU',
       'DirectML',
@@ -383,9 +384,9 @@ void main() {
       'NvTensorRtRtx',
       'AMDGPU',
     ]) {
-      expect(onnxBackendOfDeviceType(gpu), PreferredBackend.gpu, reason: gpu);
+      expect(onnxBackendOfDeviceType(gpu), RuntimeBackend.gpu, reason: gpu);
     }
-    expect(onnxBackendOfDeviceType('RyzenAI'), PreferredBackend.npu);
+    expect(onnxBackendOfDeviceType('RyzenAI'), RuntimeBackend.npu);
     // Not names ORT-GenAI 0.20 returns, or ones that do not say which device.
     for (final unknown in [
       'DML',
@@ -440,7 +441,7 @@ void main() {
         isNotNull,
       );
       final plan = planOnnxLoad(
-        PreferredBackend.gpu,
+        RuntimeBackend.gpu,
         platform: 'android',
         fallback: true,
         androidGpuFamily: 'mali',
@@ -451,28 +452,28 @@ void main() {
 
     test('explicit gpu on Android: skipped with the reason, then the CPU', () {
       final plan = planOnnxLoad(
-        PreferredBackend.gpu,
+        RuntimeBackend.gpu,
         platform: 'android',
         fallback: true,
         androidGpuFamily: 'adreno',
       );
-      expect(plan.attempts.single.backend, PreferredBackend.cpu);
+      expect(plan.attempts.single.backend, RuntimeBackend.cpu);
       expect(
-        plan.skipped[PreferredBackend.gpu],
+        plan.skipped[RuntimeBackend.gpu],
         contains('WebGPU on Android is not enabled'),
       );
       final strict = planOnnxLoad(
-        PreferredBackend.gpu,
+        RuntimeBackend.gpu,
         platform: 'android',
         fallback: false,
       );
       expect(strict.attempts, isEmpty);
-      expect(strict.skipped.keys, [PreferredBackend.gpu]);
+      expect(strict.skipped.keys, [RuntimeBackend.gpu]);
     });
 
     test('unset on Android: the CPU, nothing skipped, a declared webgpu '
         'left out', () {
-      for (final declared in [null, PreferredBackend.gpu]) {
+      for (final declared in [null, RuntimeBackend.gpu]) {
         for (final fallback in [true, false]) {
           final plan = planOnnxLoad(
             null,
@@ -480,7 +481,7 @@ void main() {
             fallback: fallback,
             declared: declared,
           );
-          expect(plan.backends, [PreferredBackend.cpu], reason: '$declared');
+          expect(plan.backends, [RuntimeBackend.cpu], reason: '$declared');
           expect(plan.skipped, isEmpty);
         }
       }

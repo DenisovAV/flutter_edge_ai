@@ -77,7 +77,7 @@ void disableOrtTelemetry() {
     }
   } catch (e) {
     // Printed, not logged: a release build is where a telemetry that stayed
-    // on gets reported, and edgeAiLog is silent there.
+    // on gets reported, and runtimeLog is silent there.
     // ignore: avoid_print
     print(
       '[flutter_edge_ai_onnx] Could not set $_telemetryVariable ($e); '

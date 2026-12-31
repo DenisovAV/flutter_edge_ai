@@ -8,11 +8,12 @@ import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/chat_messages.dart';
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
-import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/onnx_execution_providers.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_media.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_gen_ai_client.dart';
@@ -128,18 +129,15 @@ void main() {
       expect((media.image, media.audio), (false, false));
       expect(media.imageMissing, contains('model.decoder.pipeline'));
       expect(media.audioMissing, contains('model.decoder.pipeline'));
-      expect(
-        onnxSectionBackend(config, 'vision', PreferredBackend.gpu),
-        isNull,
-      );
+      expect(onnxSectionBackend(config, 'vision', RuntimeBackend.gpu), isNull);
       expect(onnxCpuOffReason(config), isNull);
       expect(
         onnxEncoderBackendRefusal(
           config,
           'vision',
           option: 'preferredVisionBackend',
-          requested: PreferredBackend.cpu,
-          decoder: PreferredBackend.cpu,
+          requested: RuntimeBackend.cpu,
+          decoder: RuntimeBackend.cpu,
         ),
         isNull,
       );
@@ -326,12 +324,12 @@ void main() {
 
     test('only a Gemma 4 vision encoder on the GPU holds one image', () {
       expect(
-        onnxGpuOneImage(_config('gemma4'), PreferredBackend.gpu),
+        onnxGpuOneImage(_config('gemma4'), RuntimeBackend.gpu),
         OnnxOneImage.gemma4Gpu,
       );
-      expect(onnxGpuOneImage(_config('gemma4'), PreferredBackend.cpu), isNull);
+      expect(onnxGpuOneImage(_config('gemma4'), RuntimeBackend.cpu), isNull);
       expect(onnxGpuOneImage(_config('gemma4'), null), isNull);
-      expect(onnxGpuOneImage(_config('lfm2_vl'), PreferredBackend.gpu), isNull);
+      expect(onnxGpuOneImage(_config('lfm2_vl'), RuntimeBackend.gpu), isNull);
     });
 
     test('text holding a marker the processor reads is an ArgumentError, '
@@ -433,24 +431,24 @@ void main() {
         onnxSectionBackend(
           _config('lfm2_vl', visionOptions: _webGpuOptions()),
           'vision',
-          PreferredBackend.cpu,
+          RuntimeBackend.cpu,
         ),
-        PreferredBackend.gpu,
+        RuntimeBackend.gpu,
       );
       expect(
         onnxSectionBackend(
           _config('lfm2_vl', visionOptions: {'provider_options': <Object>[]}),
           'vision',
-          PreferredBackend.gpu,
+          RuntimeBackend.gpu,
         ),
-        PreferredBackend.cpu,
+        RuntimeBackend.cpu,
       );
       expect(
-        onnxSectionBackend(_config('lfm2_vl'), 'vision', PreferredBackend.gpu),
-        PreferredBackend.gpu,
+        onnxSectionBackend(_config('lfm2_vl'), 'vision', RuntimeBackend.gpu),
+        RuntimeBackend.gpu,
       );
       expect(
-        onnxSectionBackend(_config('lfm2_vl'), 'speech', PreferredBackend.cpu),
+        onnxSectionBackend(_config('lfm2_vl'), 'speech', RuntimeBackend.cpu),
         isNull,
       );
     });
@@ -459,8 +457,8 @@ void main() {
         'refused, naming the section', () {
       String? refusal(
         Map<String, Object> config,
-        PreferredBackend requested, {
-        PreferredBackend? decoder,
+        RuntimeBackend requested, {
+        RuntimeBackend? decoder,
       }) => onnxEncoderBackendRefusal(
         config,
         'vision',
@@ -469,9 +467,9 @@ void main() {
         decoder: decoder,
       );
       final webGpu = _config('lfm2_vl', visionOptions: _webGpuOptions());
-      expect(refusal(webGpu, PreferredBackend.gpu), isNull);
+      expect(refusal(webGpu, RuntimeBackend.gpu), isNull);
       expect(
-        refusal(webGpu, PreferredBackend.cpu),
+        refusal(webGpu, RuntimeBackend.cpu),
         allOf(
           contains('model.vision'),
           contains('the webgpu execution provider'),
@@ -482,16 +480,16 @@ void main() {
       expect(
         refusal(
           _config('lfm2_vl'),
-          PreferredBackend.gpu,
-          decoder: PreferredBackend.gpu,
+          RuntimeBackend.gpu,
+          decoder: RuntimeBackend.gpu,
         ),
         isNull,
       );
       expect(
         refusal(
           _config('lfm2_vl'),
-          PreferredBackend.gpu,
-          decoder: PreferredBackend.cpu,
+          RuntimeBackend.gpu,
+          decoder: RuntimeBackend.cpu,
         ),
         contains('runs where the decoder runs'),
       );
@@ -556,8 +554,8 @@ void main() {
           maxImages: media.maxImages,
           oneImage: media.oneImage,
           markers: media.markers,
-          visionBackend: PreferredBackend.cpu,
-          audioBackend: PreferredBackend.cpu,
+          visionBackend: RuntimeBackend.cpu,
+          audioBackend: RuntimeBackend.cpu,
         ),
       );
     }

@@ -17,8 +17,8 @@ import 'dart:collection';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:flutter_edge_ai/engine.dart';
-
+import '../runtime/runtime_log.dart';
+import '../runtime/runtime_types.dart';
 import 'gen_ai_adapters.dart';
 import 'gen_ai_client.dart' show GenAiGenerationStats, GenAiTurn;
 import 'gen_ai_protocol.dart';
@@ -163,33 +163,34 @@ enum AfterTurn {
 ///   core's chat takes the turn back), a failure and a close are rewound:
 ///   the session keeps its earlier turns, without this one.
 AfterTurn afterTurn(
-  TurnEnd? end, {
+  RuntimeTurnEnd? end, {
   required bool guided,
   bool refused = false,
 }) => refused
     ? AfterTurn.rewind
     : switch (end) {
-        TurnEnd.endOfSequence => AfterTurn.keep,
-        TurnEnd.outputLimit => guided ? AfterTurn.keepCut : AfterTurn.keep,
-        TurnEnd.stopped => AfterTurn.keepStopped,
-        TurnEnd.contextLimit => AfterTurn.keepCut,
-        TurnEnd.closed || null => AfterTurn.rewind,
+        RuntimeTurnEnd.endOfSequence => AfterTurn.keep,
+        RuntimeTurnEnd.outputLimit =>
+          guided ? AfterTurn.keepCut : AfterTurn.keep,
+        RuntimeTurnEnd.stopped => AfterTurn.keepStopped,
+        RuntimeTurnEnd.contextLimit => AfterTurn.keepCut,
+        RuntimeTurnEnd.closed || null => AfterTurn.rewind,
       };
 
 /// What [GenAiWorkerEngine.generate] returns: the turn's counters and how it
-/// ended — [TurnEnd.endOfSequence], [TurnEnd.outputLimit],
-/// [TurnEnd.contextLimit], or [TurnEnd.stopped] when it returned because
+/// ended — [RuntimeTurnEnd.endOfSequence], [RuntimeTurnEnd.outputLimit],
+/// [RuntimeTurnEnd.contextLimit], or [RuntimeTurnEnd.stopped] when it returned because
 /// `stopRequested` reported true. The loop turns a stop that a close caused
-/// into [TurnEnd.closed].
+/// into [RuntimeTurnEnd.closed].
 final class GenAiTurnResult {
   const GenAiTurnResult(this.stats, this.end);
   final GenAiGenerationStats stats;
-  final TurnEnd end;
+  final RuntimeTurnEnd end;
 }
 
 /// Thrown by [GenAiWorkerEngine.generate] when the prompt does not fit what is
 /// left of the context window; the turn's error then reports
-/// [TurnEnd.contextLimit].
+/// [RuntimeTurnEnd.contextLimit].
 final class GenAiContextFullException implements Exception {
   const GenAiContextFullException(this.message);
   final String message;
@@ -236,7 +237,7 @@ const closedBeforeRunMessage =
 ///   the loop itself throw, the engine is closed anyway, [LoopFailed] says
 ///   so, and the error ends the isolate.
 Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
-  edgeAiLogLevel = init.logLevel;
+  runtimeLogLevel = init.logLevel;
 
   try {
     await engine.load();
@@ -257,7 +258,7 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
       await engine.probe();
     }
   } catch (e, st) {
-    edgeAiLog('[GenAiFfiClient/worker] load failed: $e\n$st');
+    runtimeLog('[GenAiFfiClient/worker] load failed: $e\n$st');
     // The error goes FIRST, so a native close that never returns cannot hold
     // the caller too.
     init.replyTo.send(switch (e) {
@@ -438,7 +439,7 @@ Future<void> _serve(
       // sent and before the next request is served, so no later turn — of
       // this session or another — ever meets a generator the turn left
       // half done, however the consumer reads the reply.
-      void settle(TurnEnd? end, {bool refused = false}) {
+      void settle(RuntimeTurnEnd? end, {bool refused = false}) {
         // A close frees every generator anyway.
         if (closeRequested()) return;
         try {
@@ -473,12 +474,12 @@ Future<void> _serve(
           stopRequested: stopRequested,
         );
       } on GenAiContextFullException catch (e) {
-        settle(TurnEnd.contextLimit, refused: true);
+        settle(RuntimeTurnEnd.contextLimit, refused: true);
         replyTo.send(
           GenerateError(
             id,
             '$e',
-            end: TurnEnd.contextLimit,
+            end: RuntimeTurnEnd.contextLimit,
             imagesHeld: held(),
           ),
         );
@@ -490,7 +491,7 @@ Future<void> _serve(
         );
         return;
       } catch (e, st) {
-        edgeAiLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
+        runtimeLog('[GenAiFfiClient/worker] generate failed: $e\n$st');
         settle(null);
         replyTo.send(GenerateError(id, '$e', imagesHeld: held()));
         return;
@@ -503,7 +504,9 @@ Future<void> _serve(
       replyTo.send(
         GenerateDone(
           id,
-          end == TurnEnd.stopped && closeRequested() ? TurnEnd.closed : end,
+          end == RuntimeTurnEnd.stopped && closeRequested()
+              ? RuntimeTurnEnd.closed
+              : end,
           stats.promptTokens,
           stats.generatedTokens,
           stats.decodeMs,
@@ -530,7 +533,9 @@ Future<void> _serve(
       } on GenAiAdapterRefusedException catch (e) {
         replyTo.send(AcquireAdapterReply(id, error: e.message, refused: true));
       } catch (e, st) {
-        edgeAiLog('[GenAiFfiClient/worker] loading an adapter failed: $e\n$st');
+        runtimeLog(
+          '[GenAiFfiClient/worker] loading an adapter failed: $e\n$st',
+        );
         replyTo.send(AcquireAdapterReply(id, error: '$e'));
       }
     case ResetSessionRequest(:final sessionId):
@@ -543,7 +548,7 @@ Future<void> _serve(
       try {
         engine.resetGenerator(sessionId: sessionId);
       } catch (e, st) {
-        edgeAiLog(
+        runtimeLog(
           '[GenAiFfiClient/worker] resetting the generator failed: $e\n$st',
         );
         resetError = '$e\n$st';
@@ -583,7 +588,7 @@ String? _closeEngine(GenAiWorkerEngine engine) {
     engine.close();
     return null;
   } catch (e, st) {
-    edgeAiLog('[GenAiFfiClient/worker] close failed: $e\n$st');
+    runtimeLog('[GenAiFfiClient/worker] close failed: $e\n$st');
     return '$e\n$st';
   }
 }

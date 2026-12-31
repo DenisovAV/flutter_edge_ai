@@ -498,10 +498,10 @@ The section also records how LiteTune scored the options (`method`), and
 once and rewinds to it after each option. With `fresh_engine`, LiteTune's method
 for LFM2 and Qwen 3.5, whose state a rewind does not restore, it scores each
 option in a fresh session of its own on the loaded engine, which scores it as an
-engine of its own does. A `rewind` decision on such a model is refused with
-`DeciderUnsupportedException`: by `createDecider` in a debug or profile build, by
-the first `choose` in a release build. Re-export the decision with LiteTune,
-which writes `fresh_engine` for those families.
+engine of its own does. `createDecider` refuses a `rewind` decision on such a
+model with `DeciderUnsupportedException`, and on a model whose file could not be
+read to tell. Re-export the decision with LiteTune, which writes `fresh_engine`
+for those families.
 
 The call must match the decision, because the temperature and the threshold
 mean nothing for another question or another option list:
@@ -675,7 +675,7 @@ questions only: `noul` and `score` throw `ArgumentError`.
 | A language-model decider's input that is empty or contains a chat template's control text | `ArgumentError` |
 | A decider's input longer than its model's window (a language-model decider: a prompt longer than `maxTokens`), never truncated | `DeciderInputTooLongException` |
 | `DeciderInput.context` to a decider without `supportsContext` (no decider has it yet); `among` to one without `supportsAmong`; an input modality not in `capabilities.modalities` | `DeciderUnsupportedException` |
-| `InferenceModel.createDecider` on a model whose engine does not score options (every model on the web), a file without a `litetune.decision` section or with one this release does not read, the NPU or a model that reports no backend, a tokenizer that splits the options otherwise than the calibration saw, a decision that cannot fit the model's `maxTokens`, an engine whose scoring self-check fails or gives no answer, a decision scored with `rewind` on a model whose state a rewind does not restore (LFM2, Qwen 3.5; thrown by `choose` in a release build); a language-model decider's engine returning scores that are not log-probabilities; `toArtifact()` on a decider with nothing to store | `DeciderUnsupportedException` |
+| `InferenceModel.createDecider` on a model whose engine does not score options (every model on the web), a file without a `litetune.decision` section or with one this release does not read, the NPU or a model that reports no backend, a tokenizer that splits the options otherwise than the calibration saw, a decision that cannot fit the model's `maxTokens`, an engine whose scoring self-check fails or gives no answer, a decision scored with `rewind` on a model whose state a rewind does not restore (LFM2, Qwen 3.5); a language-model decider's engine returning scores that are not log-probabilities; `toArtifact()` on a decider with nothing to store | `DeciderUnsupportedException` |
 | `DeciderMethod.optionScoring` given to `EmbeddingModel.createDecider` | `ArgumentError` |
 | `DecisionModel.createDecider`: a Choice without options, a Noul whose options are not empty or `no`, `yes`, a Score whose options, when given, are not its levels with texts, more than `maxOptions` options or `maxLevels` levels | `ArgumentError` |
 | An artifact from another embedding space; core's replacement embedder in another space | `DeciderSpaceMismatchException` |

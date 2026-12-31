@@ -1905,24 +1905,6 @@ final class _LiteRtLmOptionScorer extends OptionScorer {
     } on lm.ScoringCancelledException {
       if (_closed) throw ScoringStoppedError('The option scorer is closed.');
       rethrow;
-    } on UnsupportedError catch (e, st) {
-      // A rewind on a model with linear attention state: litertlm_dart's
-      // message names the parameter its caller can set, an app has none and
-      // needs another file.
-      final rewindRefused =
-          !_sessionPerTarget && engineNoRewindReason(engine) != null;
-      Error.throwWithStackTrace(
-        DeciderUnsupportedException(
-          rewindRefused
-              ? 'The decision in this model file is scored with a rewind '
-                    'between options, and the model keeps linear attention '
-                    'state, which a rewind does not restore. Re-export the '
-                    'decision with LiteTune, which writes method fresh_engine '
-                    'for this model family (LFM2, Qwen 3.5).'
-              : e.message ?? '$e',
-        ),
-        st,
-      );
     }
   }
 
@@ -1948,9 +1930,22 @@ final class _LiteRtLmOptionScorer extends OptionScorer {
     _sessionPerTarget = true;
   }
 
+  /// Refuses a rewind on a model it does not restore, so in a release build
+  /// too, where no self-check runs, `createDecider` fails and not each
+  /// `choose`.
   @override
-  Future<void> prepare(List<String> targets) =>
-      withCoreErrors(() => _model._scoringCheckFor(this, targets));
+  Future<void> prepare(List<String> targets) async {
+    final reason = engineNoRewindReason(_engine);
+    if (!_sessionPerTarget && reason != null) {
+      throw DeciderUnsupportedException(
+        'The decision in this model file is scored with a rewind between '
+        'options, which does not run here: $reason. For a model with such '
+        'state (LFM2, Qwen 3.5) re-export the decision with LiteTune, which '
+        'writes method fresh_engine for it.',
+      );
+    }
+    await withCoreErrors(() => _model._scoringCheckFor(this, targets));
+  }
 
   @override
   Future<OptionScoringRun> score(

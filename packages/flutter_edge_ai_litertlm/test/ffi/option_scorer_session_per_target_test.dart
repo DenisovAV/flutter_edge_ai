@@ -92,7 +92,7 @@ final class _Client extends LiteRtLmFfiClient {
 FfiInferenceModel _model(
   _Client client, {
   ModelType modelType = ModelType.general,
-  bool linearAttentionState = true,
+  bool? linearAttentionState = true,
 }) => ffiModelForClient(
   ffiClient: client,
   maxTokens: 1024,
@@ -148,29 +148,49 @@ void main() {
       await scorer.close();
     });
 
-    test('a rewind decision on a model with linear attention state is '
-        'refused as unsupported, with the reason, before anything '
-        'native', () async {
-      final client = _Client();
-      final scorer = await _model(client).openOptionScorer();
-      await scorer.prepare(targets);
-      await expectLater(
-        scorer.score(prompt, targets),
-        throwsA(
-          isA<DeciderUnsupportedException>().having(
-            (e) => e.message,
-            'message',
-            allOf(
-              contains('linear attention state'),
-              contains('Re-export the decision with LiteTune'),
-              contains('fresh_engine'),
-              // litertlm_dart's parameter, which an app cannot set.
-              isNot(contains('sessionPerTarget')),
+    for (final (state, reason) in [
+      (true, 'linear attention state, which a rewind cannot restore'),
+      (null, 'could not be read'),
+    ]) {
+      test('prepare refuses a rewind decision with the reason, before '
+          'anything native: linear attention state $state', () async {
+        final client = _Client();
+        final scorer = await _model(
+          client,
+          linearAttentionState: state,
+        ).openOptionScorer();
+        await expectLater(
+          scorer.prepare(targets),
+          throwsA(
+            isA<DeciderUnsupportedException>().having(
+              (e) => e.message,
+              'message',
+              allOf(
+                contains(reason),
+                contains('re-export the decision with LiteTune'),
+                contains('fresh_engine'),
+                // litertlm_dart's parameter, which an app cannot set.
+                isNot(contains('sessionPerTarget')),
+              ),
             ),
           ),
-        ),
-      );
-      expect(client.runs, isEmpty);
+        );
+        expect(client.runs, isEmpty);
+        await scorer.close();
+      });
+    }
+
+    test('a model whose state could not be read scores a session per '
+        'target', () async {
+      final client = _Client();
+      final scorer = await _model(
+        client,
+        linearAttentionState: null,
+      ).openOptionScorer();
+      await scorer.useSessionPerTarget();
+      await scorer.prepare(targets);
+      await scorer.score(prompt, targets);
+      expect(client.runs, [true]);
       await scorer.close();
     });
 

@@ -465,9 +465,14 @@ Future<Decider> createOptionScoringDecider(
     if (cancelled) {
       throw const DeciderCancelledException('The decision was cancelled.');
     }
-    Error.throwWithStackTrace(e, st);
+    Error.throwWithStackTrace(e is UnsupportedError ? _unsupported(e) : e, st);
   }
 }
+
+/// An engine's own [UnsupportedError] as the exception a decider documents:
+/// flutter_edge_ai_litertlm up to 1.25.2 lets litertlm_dart's through.
+DeciderUnsupportedException _unsupported(UnsupportedError e) =>
+    DeciderUnsupportedException(e.message ?? '$e');
 
 /// Throws [ArgumentError] unless [question], [options] and [calibration] are
 /// the ones [section] was trained and fitted with, and returns the decider's
@@ -709,6 +714,9 @@ final class OptionScoringDecider extends Decider {
     } on StateError {
       _stillWanted(token);
       rethrow;
+    } on UnsupportedError catch (e, st) {
+      _stillWanted(token);
+      Error.throwWithStackTrace(_unsupported(e), st);
     }
     _stillWanted(token);
     return result;

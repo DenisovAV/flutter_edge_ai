@@ -1055,9 +1055,9 @@ abstract base class InferenceModel {
   /// decision whose prompt cannot fit [maxTokens], and an
   /// engine that cannot tell how it scores. A decision scored with a rewind
   /// between options on a model whose state a rewind does not restore
-  /// (LiteRT-LM: LFM2, Qwen 3.5) fails so too: here in a debug or profile
-  /// build, at the first `choose` in a release build. Each `choose` refuses
-  /// an input whose prompt does not fit [maxTokens] with
+  /// (LiteRT-LM: LFM2, Qwen 3.5), or whose file could not be read to tell,
+  /// fails so too. Each `choose` refuses an input whose prompt does not fit
+  /// [maxTokens] with
   /// `DeciderInputTooLongException` (its `maxInputTokens` and
   /// `actualTokens`): it is never truncated.
   ///

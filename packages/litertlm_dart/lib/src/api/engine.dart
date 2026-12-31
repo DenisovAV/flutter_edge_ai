@@ -1148,8 +1148,8 @@ final class Engine {
   }
 
   /// Why a conversation of this engine is rebuilt from its messages instead
-  /// of being rewound after a stopped turn or a full context; null when it
-  /// rewinds.
+  /// of being rewound after a stopped turn or a full context, and why
+  /// [scoreTargets] does not rewind between targets; null when both rewind.
   String? get _noRewindReason => backendKindOf(backend) == BackendKind.npu
       ? 'the NPU executor rolls back one token at most'
       : _linearAttentionState == true
@@ -1595,8 +1595,9 @@ final class Engine {
   /// [UnsupportedError]: the NPU executor rolls back one token, not a
   /// target, and a session per target has not been measured there. Without
   /// [sessionPerTarget] it is an [UnsupportedError] too on a model whose file
-  /// declares linear attention state: a rewind there moves the step back but
-  /// not that state. Whether a rewind on this LiteRT-LM
+  /// declares linear attention state, or could not be read to tell: a rewind
+  /// there moves the step back but not that state. Whether a rewind on this
+  /// LiteRT-LM
   /// build scores a target as a fresh session would (LiteRT-LM #3561) is for
   /// the caller to check before trusting the scores, once per model: a fixed
   /// pair must score differently, and repeats must be bit-identical.
@@ -1614,11 +1615,10 @@ final class Engine {
         'there. Load the generic bundle on the CPU or the GPU.',
       );
     }
-    if (!sessionPerTarget && _linearAttentionState == true) {
+    if (_noRewindReason case final reason? when !sessionPerTarget) {
       throw UnsupportedError(
-        'Option scoring with a rewind between targets does not run on this '
-        'model: it keeps linear attention state, which a rewind does not '
-        'restore. Score each target in a session of its own '
+        'Option scoring with a rewind between targets does not run here: '
+        '$reason. Score each target in a session of its own '
         '(sessionPerTarget: true).',
       );
     }

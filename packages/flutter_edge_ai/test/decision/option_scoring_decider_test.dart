@@ -160,6 +160,7 @@ final class _Scorer extends OptionScorer {
   List<String>? lastTargets;
   CancelToken? lastToken;
   Object? prepareError;
+  Object? scoreError;
   bool closed = false;
 
   void spell(String text, List<int> ids) => _tokens[text] = ids;
@@ -224,6 +225,7 @@ final class _Scorer extends OptionScorer {
     lastPrompt = prompt;
     lastTargets = targets;
     lastToken = cancelToken;
+    if (scoreError case final error?) throw error;
     return OptionScoringRun(
       tokenScores: [for (final t in targets) optionScores[t]!],
       prefillTime: const Duration(milliseconds: 3),
@@ -1056,6 +1058,29 @@ void main() {
       expect(scorer.closed, isTrue);
     });
 
+    test('an engine\'s UnsupportedError in prepare is a '
+        'DeciderUnsupportedException, and the scorer is closed', () async {
+      final golden = _golden();
+      final payload = golden['payload'] as Map<String, Object?>;
+      final scorer = _emotionScorer()
+        ..prepareError = UnsupportedError('no rewind');
+      await expectLater(
+        _Model(golden['payload_text'] as String, scorer).createDecider(
+          question: payload['question'] as String,
+          options: _optionsOf(payload),
+          calibration: const InferenceDeciderCalibration.fromModel(),
+        ),
+        throwsA(
+          isA<DeciderUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            'no rewind',
+          ),
+        ),
+      );
+      expect(scorer.closed, isTrue);
+    });
+
     test(
       'a decision that cannot fit the model\'s context is refused',
       () async {
@@ -1184,6 +1209,22 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
       expect(scorer.scoreCalls, 0);
+    });
+
+    test('an engine\'s UnsupportedError while scoring is a '
+        'DeciderUnsupportedException', () async {
+      final (d, scorer) = await _emotionDecider();
+      scorer.scoreError = UnsupportedError('no rewind');
+      await expectLater(
+        d.choose(DeciderInput(EmbeddingInput.text('i am fine'))),
+        throwsA(
+          isA<DeciderUnsupportedException>().having(
+            (e) => e.message,
+            'message',
+            'no rewind',
+          ),
+        ),
+      );
     });
 
     test('accepts a state without "<"', () async {

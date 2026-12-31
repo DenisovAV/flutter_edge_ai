@@ -75,12 +75,23 @@ void main() {
     expect(client.runs, [true]);
   });
 
-  test('a model whose state could not be read is not refused a '
-      'rewind', () async {
+  test('a model whose state could not be read is refused a rewind, not a '
+      'session per target', () async {
     final client = _Client();
     final engine = engineForTest(client, linearAttentionState: null);
-    await engine.scoreTargets('p', ['a', 'b']);
-    expect(client.runs, [false]);
+    expect(
+      () => engine.scoreTargets('p', ['a', 'b']),
+      throwsA(
+        isA<UnsupportedError>().having(
+          (e) => e.message,
+          'message',
+          contains('could not be read'),
+        ),
+      ),
+    );
+    expect(client.runs, isEmpty);
+    await engine.scoreTargets('p', ['a', 'b'], sessionPerTarget: true);
+    expect(client.runs, [true]);
   });
 
   test('a session per target is refused on the NPU too, before anything '

@@ -1,6 +1,7 @@
 // The runtime side's ORT-GenAI client (`ffi/gen_ai_client.dart`) with core's
-// types: what the adapter, the public library and the tests use. Everything
-// it does not redeclare is the runtime side's own.
+// types: what the adapter, the public library and the tests use. What it does
+// not redeclare is named in the export below, so a new function of the runtime
+// side that returns one of its own types does not reach the adapter unmapped.
 
 import 'dart:typed_data';
 
@@ -13,7 +14,19 @@ import 'ffi/gen_ai_client.dart' as runtime;
 import 'runtime_log_binding.dart';
 
 export 'ffi/gen_ai_client.dart'
-    hide GenAiFfiClient, genAiGuidanceSchema, startGenAiTurn;
+    show
+        GenAiClient,
+        GenAiGenerationStats,
+        GenAiTurn,
+        acquireGenAiAdapter,
+        debugVerifiedGuidanceAbis,
+        genAiArchiveHasGuidance,
+        genAiContextTokens,
+        genAiLibsDirEnvVar,
+        guidanceRefusalOf,
+        loadGenAiModel,
+        promptFits,
+        unexpectedExitOf;
 
 /// Main-isolate handle to the ORT-GenAI worker: spawns the isolate, performs
 /// the load handshake, and multiplexes concurrent requests by id. Native
@@ -22,6 +35,10 @@ export 'ffi/gen_ai_client.dart'
 /// A prompt that does not fit the context window fails [generate]'s stream
 /// with core's `ContextLimitException`.
 class GenAiFfiClient extends runtime.GenAiFfiClient {
+  /// [workerEntry] is the worker isolate's entry point: tests pass a fake
+  /// that runs the real worker loop with no native library. Never set it in
+  /// an app. [slowLoadNotice] and [slowCloseNotice] are how long a load or a
+  /// close runs before one line says that it is still running.
   GenAiFfiClient({
     @visibleForTesting super.workerEntry,
     @visibleForTesting super.slowLoadNotice,

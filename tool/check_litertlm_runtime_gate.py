@@ -11,6 +11,7 @@ read, wherever its URIs sit: the conditional branches (`if (dart.library.x)
 violation is:
   - dart:ui, package:flutter*, package:path_provider* (Flutter, its
     plugins, and flutter_edge_ai*: core and its satellites);
+  - any other package that is not in ALLOWED below;
   - a URI of this package, relative or package:<name>/, that resolves outside
     the runtime side.
 Exits 1 on a violation, on a missing lib dir, or when no runtime file was
@@ -22,12 +23,22 @@ import sys
 
 DIRECTIVE = re.compile(r"\b(import|export|part(?:\s+of)?)\b(.*?);", re.S)
 URI = re.compile(r"""(['"])([^'"]+)\1""")
-FORBIDDEN = re.compile(r"^(dart:ui$|package:flutter|package:path_provider)")
+FORBIDDEN = re.compile(r"^(dart:ui|package:flutter|package:path_provider)")
+# The packages a runtime side may import, each free of Flutter. A new one is
+# added here after its own dependencies were read: a Flutter plugin under
+# another name would otherwise pass.
+ALLOWED = {
+    "code_assets", "crypto", "ffi", "hooks", "meta", "mutex", "yaml",
+}
+COMMENT_OR_STRING = re.compile(
+    r"""(?P<string>'[^'\n]*'|"[^"\n]*")|/\*.*?\*/|//[^\n]*""", re.S
+)
 
 
 def strip_comments(text):
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
-    return re.sub(r"//[^\n]*", "", text)
+    # One pass from the left: a "/*" inside a line comment opens nothing, and
+    # a "//" inside a string is no comment.
+    return COMMENT_OR_STRING.sub(lambda m: m.group("string") or "", text)
 
 
 def main(argv):
@@ -64,6 +75,10 @@ def main(argv):
                         target = os.path.join(lib, uri[len(f"package:{package}/"):])
                     elif FORBIDDEN.match(uri):
                         violations.append(f"{rel}: {uri} (Flutter or core)")
+                        continue
+                    elif uri.startswith("package:"):
+                        if uri[len("package:"):].split("/")[0] not in ALLOWED:
+                            violations.append(f"{rel}: {uri} is not in ALLOWED")
                         continue
                     elif ":" not in uri:
                         target = os.path.normpath(os.path.join(os.path.dirname(path), uri))

@@ -30,6 +30,34 @@ const onnxAudioFormats = [
 List<Uint8List> onnxImagesOf(Message message) =>
     message.images.isNotEmpty ? message.images : [?message.imageBytes];
 
+/// What a session of a model that takes [model] takes, opened with [image]
+/// and [audio] (unset: the model's own), as `flutter_edge_ai_litertlm`
+/// decides it (`sessionTakesMedium`).
+OnnxMedia onnxSessionMedia(OnnxMedia model, {bool? image, bool? audio}) => (
+  image: onnxSessionTakes(openedWith: image, loaded: model.image),
+  audio: onnxSessionTakes(openedWith: audio, loaded: model.audio),
+  imageMissing: model.imageMissing,
+  audioMissing: model.audioMissing,
+  maxImages: model.maxImages,
+  oneImage: model.oneImage,
+  markers: model.markers,
+  visionBackend: model.visionBackend,
+  audioBackend: model.audioBackend,
+);
+
+/// Whether a session takes a medium: opened with it ([openedWith]; unset,
+/// the model's own) and the model loaded with it ([loaded]).
+bool onnxSessionTakes({required bool? openedWith, required bool loaded}) =>
+    loaded && (openedWith ?? true);
+
+/// The first of [media]'s markers [text] holds, or null.
+String? onnxMarkerIn(String text, OnnxMedia media) {
+  for (final marker in media.markers) {
+    if (text.contains(marker)) return marker;
+  }
+  return null;
+}
+
 /// The refusal of [message] by a session that takes [media], or null when
 /// it can send it. An image or audio the session does not take is an
 /// [UnsupportedError], and so is video, on every ONNX session; an image or a

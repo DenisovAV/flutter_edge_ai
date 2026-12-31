@@ -38,8 +38,10 @@ void _printSink(String message, {bool verbose = false}) {
   final level = currentRuntimeLogLevel();
   if (level == RuntimeLogLevel.none) return;
   if (verbose && level != RuntimeLogLevel.verbose) return;
+  // Line by line, as Flutter's `debugPrint`: Android's log cuts one long
+  // entry, and an error with its stack is one message.
   // ignore: avoid_print
-  print(sanitizeForLog(message));
+  sanitizeForLog(message).split('\n').forEach(print);
 }
 
 /// The sink [runtimeLog] writes to in this isolate; [print], filtered by

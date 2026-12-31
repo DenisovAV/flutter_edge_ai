@@ -18,10 +18,10 @@ enum RuntimeTurnEnd {
 /// `TurnMetrics`.
 final class RuntimeTurnMetrics {
   const RuntimeTurnMetrics({
-    this.inputTokens,
-    this.outputTokens,
-    this.timeToFirstToken,
-    this.tokensPerSecond,
+    required this.inputTokens,
+    required this.outputTokens,
+    required this.timeToFirstToken,
+    required this.tokensPerSecond,
   });
 
   final int? inputTokens;

@@ -118,7 +118,7 @@ class GenAiTurn {
 
 /// Prompt/decode counters for the most recently completed [GenAiClient.generate]
 /// call — read via [GenAiClient.lastGenerationStats] for
-/// [InferenceModelSession.getSessionMetrics].
+/// `InferenceModelSession.getSessionMetrics`.
 class GenAiGenerationStats {
   const GenAiGenerationStats({
     required this.promptTokens,
@@ -192,7 +192,7 @@ abstract class GenAiClient {
   Stream<String> generate(GenAiTurn turn);
 
   /// Token count for [text] via the tokenizer's own encoder (no chat
-  /// template applied) — used for [InferenceModelSession.sizeInTokens].
+  /// template applied) — used for `InferenceModelSession.sizeInTokens`.
   Future<int> countTokens(String text);
 
   /// Stops [sessionId]'s [generate] stream if it is the one in flight (no-op

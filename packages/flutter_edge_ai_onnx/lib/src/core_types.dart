@@ -1,6 +1,7 @@
 // The runtime side's types (`runtime/runtime_types.dart`) as core's, and back.
-// The switches have no default: a value added on either side is a compile
-// error here.
+// The switches have no default, so a new value of the type they read is a
+// compile error here; a turn end only core knows is found by
+// `core_types_test.dart`, and a new field of core's `TurnMetrics` by nothing.
 
 import 'package:flutter_edge_ai/engine.dart'
     show ContextLimitException, PreferredBackend, TurnEnd, TurnMetrics;

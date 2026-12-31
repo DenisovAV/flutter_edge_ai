@@ -8,7 +8,6 @@ import 'dart:convert';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/core_types.dart';
 import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
-import 'package:flutter_edge_ai_onnx/src/runtime/runtime_log.dart';
 import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -63,17 +62,28 @@ void main() {
     await expectLater(withCoreErrors(Stream.error(other)), emitsError(other));
   });
 
-  test("a client's workers log at core's level", () {
+  test("a client's worker logs at core's level", () async {
     final level = edgeAiLogLevel;
     addTearDown(() => edgeAiLogLevel = level);
-    GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
-    for (final (core, runtime) in [
-      (EdgeAiLogLevel.none, RuntimeLogLevel.none),
-      (EdgeAiLogLevel.info, RuntimeLogLevel.info),
-      (EdgeAiLogLevel.verbose, RuntimeLogLevel.verbose),
-    ]) {
+    for (final core in EdgeAiLogLevel.values) {
       edgeAiLogLevel = core;
-      expect(currentRuntimeLogLevel(), runtime);
+      final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+      addTearDown(client.shutdown);
+      await client.load('model');
+      expect(
+        await client
+            .generate(
+              GenAiTurn(
+                userContent: jsonEncode({
+                  'echoLogLevel': true,
+                  'chunks': <String>[],
+                }),
+                isFirstTurn: true,
+              ),
+            )
+            .join(),
+        core.name,
+      );
     }
   });
 }

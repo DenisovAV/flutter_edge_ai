@@ -120,6 +120,7 @@
 //   message, as ORT-GenAI refuses an adapter still in use.
 // Turn script:
 // - `echoOptions`: the turn's search options come first, as JSON;
+// - `echoLogLevel`: the level this worker logs at comes first, by name;
 // - `dropGenerator`: the session's "generator" is dropped when the turn is
 //   settled, as a failed rewind drops it; the next turn creates it again.
 // - `throwMessage`: the turn throws a [StateError] with this message.
@@ -129,6 +130,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_log.dart';
 import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_adapters.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
@@ -437,6 +439,11 @@ class _ScriptedEngine implements GenAiWorkerEngine {
     }
     if (script?['echoSeed'] == true) {
       emit('[seed=${jsonEncode(_seedTags(seedHistory))}]');
+      generated++;
+    }
+
+    if (script?['echoLogLevel'] == true) {
+      emit(runtimeLogLevel.name);
       generated++;
     }
 

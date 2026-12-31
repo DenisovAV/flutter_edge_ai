@@ -90,6 +90,16 @@ On the web install a web build, such as Gemma 4 E2B's
 
 </Info>
 
+### Where the Hugging Face token goes
+
+The token passed to `initialize(huggingFaceToken:)` is sent only with `https`
+requests to `huggingface.co` and its subdomains. A download from any other host,
+or over plain `http`, carries no token. A token passed on the source itself
+(`fromNetwork(url, token: ...)`) goes to whatever host that URL names, so pass one
+only for a host it belongs to. ONNX text generation on the web sends neither:
+Transformers.js downloads the model itself, so a gated repository does not load
+there.
+
 ### 2. Create and Use a Model (Multiple Times)
 
 ```dart

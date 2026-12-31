@@ -106,6 +106,10 @@ window.ortReady = (async () => {
 </script>
 ```
 
+## Speech-to-text
+
+`OnnxSttBackend` (`initialize(sttBackends:)`) transcribes with a Whisper ORT-GenAI folder, on macOS arm64 only; see the flutter-edge-ai-speech skill.
+
 ## Embeddings
 
 `OnnxEmbeddingBackend` handles single-file `.onnx` or `.ort` embedding models, installed with `FlutterEdgeAi.installEmbedder()` like any other — see the flutter-edge-ai-rag skill for the indexing flow.

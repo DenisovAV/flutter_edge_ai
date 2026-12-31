@@ -111,9 +111,9 @@ void main() {
   test('a turn the runtime fails reaches core as a plain Exception with the '
       'runtime\'s text, as natively', () async {
     final iterator = JSObject()
-      ..['next'] = (() => Future<JSObject>.error(
-        StateError('Task failed with state: 7'),
-      ).toJS).toJS;
+      ..['next'] = (() => rejectedByRuntime<JSObject>(
+        'Task failed with state: 7',
+      )).toJS;
     final conversation = JSObject()
       ..['sendMessageStream'] = ((JSAny? message) => iterator).toJS
       ..['cancel'] = (() {}).toJS
@@ -142,9 +142,9 @@ void main() {
       'one, never sent', () async {
     var sent = 0;
     final iterator = JSObject()
-      ..['next'] = (() => Future<JSObject>.error(
-        StateError('Max number of tokens reached, the context window is full.'),
-      ).toJS).toJS;
+      ..['next'] = (() => rejectedByRuntime<JSObject>(
+        'Max number of tokens reached, the context window is full.',
+      )).toJS;
     final conversation = JSObject()
       ..['sendMessageStream'] = ((JSAny? message) {
         sent++;

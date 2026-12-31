@@ -19,6 +19,8 @@ import 'package:flutter_edge_ai_litertlm/src/adapter/web_inference_model.dart';
 import 'package:flutter_edge_ai_litertlm/src/web/web_llm_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'web_session_fixture.dart';
+
 /// Resolves the active model to a blob URL; nothing is read from it.
 class _Resolver implements WebModelSourceResolver {
   @override
@@ -80,10 +82,13 @@ void main() {
       conversations++;
       final fail = failNext;
       failNext = false;
-      return gate.future.then<JSObject>((_) {
-        if (fail) throw StateError('createConversation failed');
-        return _conversation();
-      }).toJS;
+      if (fail) {
+        return rejectedByRuntime<JSObject>(
+          'createConversation failed',
+          after: gate.future,
+        );
+      }
+      return gate.future.then<JSObject>((_) => _conversation()).toJS;
     });
     globalContext['litertLmReady'] = Future<void>.value().toJS;
     // The module's Backend enum, as @litert-lm/core 0.20.0 numbers it.

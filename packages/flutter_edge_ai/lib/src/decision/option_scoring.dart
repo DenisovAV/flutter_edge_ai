@@ -8,6 +8,7 @@
 import 'package:meta/meta.dart' show experimental, immutable;
 
 import '../model_management/cancel_token.dart' show CancelToken;
+import 'decider_exceptions.dart' show DeciderUnsupportedException;
 
 /// An engine's calls for scoring options, on one loaded model: what its
 /// `InferenceModel.openOptionScorer` returns. Core makes one call at a time
@@ -34,6 +35,24 @@ abstract base class OptionScorer {
   /// template up to where the model's reply begins: the prompt [score] takes.
   Future<String> renderUserMessage(String content);
 
+  /// Called at most once, before [prepare], for a decision whose options were
+  /// each scored after a prefill of their own when its temperature and
+  /// threshold were fitted (litetune's method `fresh_engine`, its rule for
+  /// LFM2 and Qwen 3.5, whose state a rewind does not restore). From then on
+  /// [prepare] and [score] score each target in a fresh session of its own on
+  /// the engine — the prompt prefilled, then the target — with no checkpoint
+  /// and no rewind. Without the call each target after the first is scored
+  /// after a rewind to the prompt.
+  ///
+  /// Fails with `DeciderUnsupportedException` where the engine cannot score
+  /// that way; the default does, so an engine that never heard of this call
+  /// refuses such a decision instead of rewinding.
+  Future<void> useSessionPerTarget() async => throw DeciderUnsupportedException(
+    'This engine ($runtimeType) scores options by rewinding one session, and '
+    'this decision was calibrated on options scored each in a session of its '
+    'own (litetune\'s method fresh_engine).',
+  );
+
   /// Called once, before the first [score], with the decision's targets. An
   /// engine checks here what it has to before it can score them exactly
   /// (LiteRT-LM finds out how its version scores after a prefill, in debug
@@ -45,7 +64,8 @@ abstract base class OptionScorer {
   /// The exact natural-log probability of each token of each of [targets] as
   /// the model's continuation of [prompt] — the text [renderUserMessage]
   /// returned, after the BOS the engine adds — each target scored on its own,
-  /// tokenised as [tokenize] splits it.
+  /// tokenised as [tokenize] splits it: after a rewind to the prompt, or in
+  /// a session of its own once [useSessionPerTarget] was called.
   ///
   /// Returns one list per target, in order. Fails with
   /// `DeciderCancelledException` once [cancelToken] is cancelled, between
@@ -83,7 +103,8 @@ final class OptionScoringRun {
   /// Unmodifiable.
   final List<List<double>> tokenScores;
 
-  /// Time spent on the prompt's prefill.
+  /// Time spent on the prompt's prefill; with a session per target
+  /// ([OptionScorer.useSessionPerTarget]), on all of them.
   final Duration prefillTime;
 
   /// Time spent scoring the targets.

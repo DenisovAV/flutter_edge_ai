@@ -1053,8 +1053,11 @@ abstract base class InferenceModel {
   /// decision (an ordinary chat model), a decision this release does not
   /// read, a backend the engine does not score on (LiteRT-LM: the NPU), a
   /// decision whose prompt cannot fit [maxTokens], and an
-  /// engine that cannot tell how it scores. Each `choose` refuses an input
-  /// whose prompt does not fit [maxTokens] with
+  /// engine that cannot tell how it scores. A decision scored with a rewind
+  /// between options on a model whose state a rewind does not restore
+  /// (LiteRT-LM: LFM2, Qwen 3.5), or whose file could not be read to tell,
+  /// fails so too. Each `choose` refuses an input whose prompt does not fit
+  /// [maxTokens] with
   /// `DeciderInputTooLongException` (its `maxInputTokens` and
   /// `actualTokens`): it is never truncated.
   ///

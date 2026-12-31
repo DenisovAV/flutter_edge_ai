@@ -383,6 +383,13 @@ final decider = await model.createDecider(
 - It scores each option as the model's reply, on a background isolate and in
   turn with any chat on the same engine. A cancel, or closing the model, stops
   it between two options.
+- It scores the options as LiteTune did (the section's `method`): `rewind`
+  prefills the prompt once and rewinds to it after each option;
+  `fresh_engine`, LiteTune's method for LFM2 and Qwen 3.5, scores each option
+  in a fresh session with a prefill of its own. A `rewind` decision on a model
+  with linear attention state, such as those two, makes `createDecider` throw
+  `DeciderUnsupportedException`: re-export the decision with LiteTune. So does
+  one on a model whose file could not be read to tell; the log says why.
 - It runs natively on the CPU or the GPU. The web, the NPU, a GPU_ARTISAN
   bundle and a file without the section are a `DeciderUnsupportedException`.
 - An input whose prompt does not fit `maxTokens` is a
@@ -392,8 +399,8 @@ final decider = await model.createDecider(
   out differently. A model loaded without `preferredBackend` tries the GPU
   first: for the calibration as fitted, load with
   `preferredBackend: PreferredBackend.cpu`.
-- In debug and profile builds the first `createDecider` checks that scores
-  repeat exactly, and refuses a device where they do not. A release build skips
+- In debug and profile builds the first `createDecider` with each method checks
+  that scores repeat exactly, and refuses a device where they do not. A release build skips
   the check: run the decider once in debug on the hardware you ship to.
 
 More: [Decisions](https://flutteredge.ai/docs/decisions#deciders-from-a-language-model).

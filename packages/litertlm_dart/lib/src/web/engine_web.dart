@@ -424,6 +424,7 @@ final class Engine {
     String prompt,
     List<String> targets, {
     CancelSignal? cancel,
+    bool sessionPerTarget = false,
   }) async => throw UnsupportedError(
     'Option scoring does not run on the web: $liteRtLmWebRuntime has no '
     'text scoring and no rewind.',

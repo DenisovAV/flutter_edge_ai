@@ -36,7 +36,7 @@ What works today, by engine package:
 
 | Package | Embedding decider | Language-model decider | Decision model |
 |---|---|---|---|
-| `flutter_edge_ai_litertlm` | Yes: EmbeddingGemma 2 (`.litertlm`) and EmbeddingGemma 1 or Gecko (`.tflite`), native and web | Yes, native on the CPU and the GPU. Refused on the NPU (its executor rolls back one token only), on GPU_ARTISAN and on the web (no scoring in `@litert-lm/core`) | No provider |
+| `flutter_edge_ai_litertlm` | Yes: EmbeddingGemma 2 (`.litertlm`) and EmbeddingGemma 1 or Gecko (`.tflite`), native and web | Yes, native on the CPU and the GPU. Refused on the NPU, on GPU_ARTISAN and on the web (no scoring in `@litert-lm/core`) | No provider |
 | `flutter_edge_ai_onnx` | Yes: a `.onnx` embedder with its tokenizer, natively on the hosts `flutter_edge_ai_onnx` supports (macOS arm64, Linux x64, Windows x64 and arm64, Android arm64, iOS arm64), and on the web for WordPiece (MiniLM-family) models only | No: the engine has no option scoring | No provider |
 | `flutter_edge_ai_llama` | Yes: a GGUF embedder, native and web (WebAssembly CPU and WebGPU) | No: the engine has no option scoring | No provider |
 | `flutter_edge_ai_mediapipe` | Not run: its image embedder takes images only, so every option needs image examples | No: no LLM engine since 2.0.0 | No provider |
@@ -493,9 +493,15 @@ final answer = await decider.choose(
 `question:`, which its `contract.json` and the section carry, and the
 `fromModel()` calibration.
 
-The section also records how LiteTune scored the options (`method`). `rewind` is
-what `createDecider` does; a file with `fresh_engine`, LiteTune's method for
-Qwen 3.5, is refused by name.
+The section also records how LiteTune scored the options (`method`), and
+`createDecider` scores them the same way. With `rewind` it prefills the prompt
+once and rewinds to it after each option. With `fresh_engine`, LiteTune's method
+for LFM2 and Qwen 3.5, whose state a rewind does not restore, it scores each
+option in a fresh session of its own on the loaded engine, which scores it as an
+engine of its own does. `createDecider` refuses a `rewind` decision on such a
+model with `DeciderUnsupportedException`, and on a model whose file could not be
+read to tell. Re-export the decision with LiteTune, which writes `fresh_engine`
+for those families.
 
 The call must match the decision, because the temperature and the threshold
 mean nothing for another question or another option list:
@@ -514,9 +520,9 @@ mean nothing for another question or another option list:
 - a file without the section is an ordinary chat model:
   `DeciderUnsupportedException`.
 
-Each decision renders the prompt with the model's own chat template, prefills
-it once, and scores every option on its shortest unique prefix, rewinding to
-the prompt between options. An input whose prompt does not fit the model's `maxTokens` is
+Each decision renders the prompt with the model's own chat template and scores
+every option on its shortest unique prefix, after one prefill with `rewind` or
+a prefill per option with `fresh_engine`. An input whose prompt does not fit the model's `maxTokens` is
 refused with `DeciderInputTooLongException`, never truncated, and a decision
 that cannot fit even with a
 one-character input is refused when the decider is created. A cancel stops a
@@ -546,28 +552,32 @@ Its answers have the same shape as an embedding decider's, with these values:
 | `probabilities`, `confidence` | with `fromLabelled` only | always: `softmax(s / T)` with the trained temperature |
 | `provenance.abstainSignalKind` | `topCosine` | `topProbability` |
 | `abstainReason` | `belowThreshold`, `noCandidates` | `belowThreshold`, `noneOption` (Choice only) |
-| `provenance.encodeTime` | the input's embedding | the prompt's render and prefill |
+| `provenance.encodeTime` | the input's embedding | the prompt's render and prefill (with `fresh_engine`, every option's prefill) |
 | `provenance.spaceId` | the embedding space | null |
 | `capabilities.supportsAmong`, `storable` | true, true | false, false |
 
 Not in this release: `among`, `DeciderInput.context`, images and audio, the
-NPU (refused: its executor rolls back one token only, and a decision rewinds
-between options), and the web (refused). An input
+NPU (refused: its executor rolls back one token only, so it cannot rewind
+between options, and a session per option has not been measured there), and the
+web (refused). An input
 that contains a chat template's control text (`<start_of_turn>`,
 `<end_of_turn>`, `<bos>`, …) is refused with `ArgumentError`: the model was
 never trained on such a prompt. A model file whose question or options carry
 one is refused with `DeciderUnsupportedException`.
 
 **When to use which.** A language-model decider makes one scoring pass per
-option, an embedding decider one embedding whatever the number of options. With
+option (with `fresh_engine`, a prefill per option too), an embedding decider one
+embedding whatever the number of options. With
 Gemma 3 270M a decision over two to six options takes 120–190 ms on a desktop CPU;
 over 55 options, seconds. So use a language-model decider for a few options that
 are a property of the text (a tone, an emotion, yes or no, a level), and an
 embedding decider for many options by topic.
 
 **The scoring self-check.** In a debug or profile build, the first
-`createDecider` on a model checks that the engine's scores repeat exactly and do
-not change after a rewind, and refuses an engine where they do not. A release
+`createDecider` on a model with each `method` checks that the engine's scores
+repeat exactly and that an option scores the same alone and among the others
+(after a rewind, or in a session of its own with `fresh_engine`), and refuses an
+engine where they do not. A release
 build skips the check. Run the decider once in debug on the hardware you ship to:
 a refusal there is one a release build would not report.
 
@@ -665,7 +675,7 @@ questions only: `noul` and `score` throw `ArgumentError`.
 | A language-model decider's input that is empty or contains a chat template's control text | `ArgumentError` |
 | A decider's input longer than its model's window (a language-model decider: a prompt longer than `maxTokens`), never truncated | `DeciderInputTooLongException` |
 | `DeciderInput.context` to a decider without `supportsContext` (no decider has it yet); `among` to one without `supportsAmong`; an input modality not in `capabilities.modalities` | `DeciderUnsupportedException` |
-| `InferenceModel.createDecider` on a model whose engine does not score options (every model on the web), a file without a `litetune.decision` section or with one this release does not read, the NPU or a model that reports no backend, a tokenizer that splits the options otherwise than the calibration saw, a decision that cannot fit the model's `maxTokens`, an engine whose scoring self-check gives no answer; a language-model decider's engine returning scores that are not log-probabilities; `toArtifact()` on a decider with nothing to store | `DeciderUnsupportedException` |
+| `InferenceModel.createDecider` on a model whose engine does not score options (every model on the web), a file without a `litetune.decision` section or with one this release does not read, the NPU or a model that reports no backend, a tokenizer that splits the options otherwise than the calibration saw, a decision that cannot fit the model's `maxTokens`, an engine whose scoring self-check fails or gives no answer, a decision scored with `rewind` on a model whose state a rewind does not restore (LFM2, Qwen 3.5); a language-model decider's engine returning scores that are not log-probabilities; `toArtifact()` on a decider with nothing to store | `DeciderUnsupportedException` |
 | `DeciderMethod.optionScoring` given to `EmbeddingModel.createDecider` | `ArgumentError` |
 | `DecisionModel.createDecider`: a Choice without options, a Noul whose options are not empty or `no`, `yes`, a Score whose options, when given, are not its levels with texts, more than `maxOptions` options or `maxLevels` levels | `ArgumentError` |
 | An artifact from another embedding space; core's replacement embedder in another space | `DeciderSpaceMismatchException` |

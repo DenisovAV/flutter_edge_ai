@@ -8,6 +8,7 @@
 - Android: a model that finished downloading while the app was closed survives a second restart (#873).
 - Two `fromFile` models of different roles with one file name are each restored from their own file.
 - Option-scoring decider: refuses the template markers of every model family LiteTune trains.
+- `createDecider` scores a LiteTune `fresh_engine` decision; `OptionScorer.useSessionPerTarget()` for engines.
 
 ## 2.9.6
 - A Llama tool call keeps a `)` inside a quoted argument; text between calls refuses the list (#1063).

@@ -12,9 +12,11 @@
 // own follow: a prompt that differs early must score differently (so a
 // difference cannot come from scores that ignore the prompt), and targets
 // scored in one run, in either order, must score as each scores alone (each
-// target after the first is scored after a rewind; a LiteRT-LM whose rewind
-// changes them is refused here, not trusted silently). Pure Dart over the
-// scorer's calls, so it is unit-tested without an engine.
+// target after the first is scored after a rewind, or, for a decision scored
+// with a session per target, in a session after the others on the same
+// engine; a LiteRT-LM where either changes them is refused here, not trusted
+// silently). Pure Dart over the scorer's calls, so it is unit-tested without
+// an engine.
 
 // The decider SPI (DeciderUnsupportedException) is @experimental.
 // ignore_for_file: experimental_member_use
@@ -57,7 +59,9 @@ const liteRtLmSelfCheckControlPrompt =
 ///
 /// [scoreOneToken] scores one token right after a fresh prefill of a prompt.
 /// [scoreInRun] scores one-token targets after a prompt in one run, as a
-/// decision does: each target after a rewind but the first.
+/// decision does: each target after a rewind but the first, or, with
+/// [sessionPerTarget], each in a fresh session of its own on the engine.
+/// [sessionPerTarget] changes only what a refusal says.
 ///
 /// Throws `DeciderUnsupportedException` when there is nothing to compare,
 /// when the two runs of one prompt differ (an engine whose scores are not
@@ -66,7 +70,8 @@ const liteRtLmSelfCheckControlPrompt =
 /// when some are identical and others are not, when a prompt that differs
 /// early scores the same (the scores do not see the prompt), and when
 /// targets scored in one run, in either order, do not score as each does
-/// alone (rewinding between targets changes them). The refusals that depend
+/// alone (rewinding between targets, or the sessions before a target's own,
+/// change them). The refusals that depend
 /// on the engine's arithmetic name [backend], the one the check ran on, and
 /// on the GPU point to the CPU.
 Future<void> liteRtLmScoringSelfCheck({
@@ -77,6 +82,7 @@ Future<void> liteRtLmScoringSelfCheck({
   required Future<double> Function(String prompt, String token) scoreOneToken,
   required Future<List<double>> Function(String prompt, List<String> tokens)
   scoreInRun,
+  bool sessionPerTarget = false,
 }) async {
   final probes = <String>[];
   for (final target in targets.take(3)) {
@@ -167,10 +173,11 @@ Future<void> liteRtLmScoringSelfCheck({
       'LiteRT-LM scores in a way nobody has measured.${_ranOn(backend)}',
     );
   }
-  // As a decision scores: every target after the first after a rewind. A
-  // LiteRT-LM whose rewind changes the step, the rollback or what the next
-  // score reads would score every option after the first wrongly, with no
-  // error.
+  // As a decision scores: every target after the first after a rewind, or
+  // in a session after the first's. A LiteRT-LM whose rewind changes the
+  // step, the rollback or what the next score reads, or whose sessions carry
+  // state into the next one on the engine, would score every option after
+  // the first wrongly, with no error.
   final run = probes.length >= 2 ? probes : [probes.single, probes.single];
   final alone = [
     for (final z in run) (await scoreInRun(a, [z])).single,
@@ -182,9 +189,9 @@ Future<void> liteRtLmScoringSelfCheck({
       throw DeciderUnsupportedException(
         'The scoring self-check scored "${run[i]}" ${alone[i]} alone, '
         '${forward[i]} and ${backward[run.length - 1 - i]} in one run with '
-        'other targets: on this LiteRT-LM rewinding between targets changes '
-        'their scores, so a decision\'s options cannot be scored '
-        'exactly.${_ranOn(backend)}',
+        'other targets: on this LiteRT-LM '
+        '${sessionPerTarget ? 'the sessions before a target\'s own change its scores' : 'rewinding between targets changes their scores'}, '
+        'so a decision\'s options cannot be scored exactly.${_ranOn(backend)}',
       );
     }
   }

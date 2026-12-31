@@ -1,6 +1,7 @@
 ## 0.21.0+3
 - Natively, the turn after a reply with a thought no longer fails on LFM2.5-230M.
 - On the web, a `blob:` model is no longer copied into the runtime's model cache on every load.
+- `Engine.scoreTargets(sessionPerTarget: true)`; a rewind is refused on LFM2, Qwen 3.5 or an unread state.
 
 ## 0.21.0+2
 - Natively, on Qwen3.5 and LFM2 `Conversation.clone()` replays and `Session.clone()` is refused.

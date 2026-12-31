@@ -187,7 +187,10 @@ base class FfiInferenceModel extends InferenceModel {
   /// skips it.
   bool get scoringChecked => _scoringChecked;
   bool _scoringChecked = false;
-  Future<void>? _scoringCheck;
+
+  /// The self-check of each way of scoring, keyed by whether each target is
+  /// scored in a session of its own ([OptionScorer.useSessionPerTarget]).
+  final Map<bool, Future<void>> _scoringChecks = {};
   @override
   final ModelFileType fileType;
   @override
@@ -265,8 +268,8 @@ base class FfiInferenceModel extends InferenceModel {
     return read.payload;
   }
 
-  /// The self-check, once per model in a debug or profile build (a release
-  /// build scores without it); a check that
+  /// The self-check, once per model and way of scoring in a debug or profile
+  /// build (a release build scores without it); a check that
   /// failed runs again next time (it may have failed on a model that was
   /// closing). Its runs belong to [scorer]: closing that scorer stops them,
   /// and another scorer waiting on the same check then runs it again for
@@ -276,7 +279,7 @@ base class FfiInferenceModel extends InferenceModel {
     List<String> targets,
   ) async {
     while (true) {
-      final known = _scoringCheck;
+      final known = _scoringChecks[scorer._sessionPerTarget];
       if (known == null) return _runScoringCheck(scorer, targets);
       try {
         return await known;
@@ -306,10 +309,12 @@ base class FfiInferenceModel extends InferenceModel {
     // isReleaseBuild is `dart.vm.product`, a compile-time constant: true in a
     // release build only (profile builds keep the check), and the check's
     // code is tree-shaken out of a release build.
+    final sessionPerTarget = scorer._sessionPerTarget;
     final check = liteRtLmScoringChecked(
       releaseMode: liteRtLmScoringReleaseMode,
       selfCheck: () => liteRtLmScoringSelfCheck(
         backend: activeBackend,
+        sessionPerTarget: sessionPerTarget,
         targets: targets,
         tokenize: scorer.tokenize,
         detokenize: scorer.detokenize,
@@ -319,11 +324,13 @@ base class FfiInferenceModel extends InferenceModel {
             single(await scorer._score(prompt, tokens), tokens),
       ),
     );
-    _scoringCheck = check;
+    _scoringChecks[sessionPerTarget] = check;
     return check.then(
       (ran) => _scoringChecked = ran,
       onError: (Object e, StackTrace st) {
-        if (identical(_scoringCheck, check)) _scoringCheck = null;
+        if (identical(_scoringChecks[sessionPerTarget], check)) {
+          _scoringChecks.remove(sessionPerTarget);
+        }
         Error.throwWithStackTrace(e, st);
       },
     );
@@ -332,9 +339,9 @@ base class FfiInferenceModel extends InferenceModel {
   /// Scores on the CPU and on the GPU. The GPU's scores are not the CPU's,
   /// and the calibration in a bundle is fitted on CPU probabilities; in a
   /// debug or profile build the self-check runs on either before the first
-  /// decision (a release build skips it). The NPU is refused:
-  /// its executor rolls back one token only, and a decision rewinds between
-  /// options.
+  /// decision (a release build skips it). The NPU is refused: its executor
+  /// rolls back one token only, so it cannot rewind between options, and a
+  /// session per option has not been measured there.
   @override
   Future<OptionScorer> openOptionScorer() async {
     if (isClosing) throw StateError('The model is closed.');
@@ -354,9 +361,10 @@ base class FfiInferenceModel extends InferenceModel {
       case PreferredBackend.npu:
         throw const DeciderUnsupportedException(
           'Option scoring does not run on the NPU: its executor rolls back one '
-          'token only, and a decision rewinds between options. Load a bundle '
-          'built for the CPU or GPU with preferredBackend: PreferredBackend.cpu '
-          'or PreferredBackend.gpu to create a decider from it.',
+          'token only, so it cannot rewind between options, and a session per '
+          'option has not been measured there. Load a bundle built for the CPU '
+          'or GPU with preferredBackend: PreferredBackend.cpu or '
+          'PreferredBackend.gpu to create a decider from it.',
         );
       case null:
         throw const DeciderUnsupportedException(
@@ -1848,12 +1856,16 @@ Future<T> liteRtLmAsStateError<T>(Future<T> Function() call) async {
 
 /// [OptionScorer] over the engine an [FfiInferenceModel] loaded. Holds no
 /// native resource between calls: each scoring pass opens and deletes its own
-/// session.
+/// session, or one per target after [useSessionPerTarget].
 final class _LiteRtLmOptionScorer extends OptionScorer {
   _LiteRtLmOptionScorer(this._model);
 
   final FfiInferenceModel _model;
   bool _closed = false;
+
+  /// Whether each target is scored in a session of its own
+  /// ([useSessionPerTarget]) rather than after a rewind.
+  bool _sessionPerTarget = false;
 
   /// Fired by [close]: stops this scorer's native runs, its share of the
   /// self-check included.
@@ -1887,6 +1899,7 @@ final class _LiteRtLmOptionScorer extends OptionScorer {
           prompt,
           targets,
           cancel: _AnyCancelSignal(signals),
+          sessionPerTarget: _sessionPerTarget,
         ),
       )).toCore;
     } on lm.ScoringCancelledException {
@@ -1907,9 +1920,32 @@ final class _LiteRtLmOptionScorer extends OptionScorer {
   Future<String> renderUserMessage(String content) =>
       liteRtLmAsStateError(() => engineRenderUserMessage(_engine, content));
 
+  /// Each target in a fresh session on this model's engine, with the prompt
+  /// prefilled in each: on LiteRT-LM 0.21.0 a new session starts from step 0,
+  /// whose state LiteRT-LM resets, so it scores a target as an engine of its
+  /// own does (measured on LFM2.5 350M and Qwen 3.5 0.8B, CPU).
   @override
-  Future<void> prepare(List<String> targets) =>
-      withCoreErrors(() => _model._scoringCheckFor(this, targets));
+  Future<void> useSessionPerTarget() async {
+    _engine;
+    _sessionPerTarget = true;
+  }
+
+  /// Refuses a rewind on a model it does not restore, so in a release build
+  /// too, where no self-check runs, `createDecider` fails and not each
+  /// `choose`.
+  @override
+  Future<void> prepare(List<String> targets) async {
+    final reason = engineNoRewindReason(_engine);
+    if (!_sessionPerTarget && reason != null) {
+      throw DeciderUnsupportedException(
+        'The decision in this model file is scored with a rewind between '
+        'options, which does not run here: $reason. For a model with such '
+        'state (LFM2, Qwen 3.5) re-export the decision with LiteTune, which '
+        'writes method fresh_engine for it.',
+      );
+    }
+    await withCoreErrors(() => _model._scoringCheckFor(this, targets));
+  }
 
   @override
   Future<OptionScoringRun> score(

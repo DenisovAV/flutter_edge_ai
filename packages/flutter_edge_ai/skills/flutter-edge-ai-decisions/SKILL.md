@@ -25,7 +25,7 @@ What works today, by engine package:
 
 | Package | Embedding decider | Language-model decider | Decision model |
 |---|---|---|---|
-| `flutter_edge_ai_litertlm` | Yes: EmbeddingGemma 2 (`.litertlm`) and EmbeddingGemma 1 or Gecko (`.tflite`), native and web | Yes, native on the CPU and the GPU. Refused on the NPU (its executor rolls back one token only), on GPU_ARTISAN and on the web (no scoring in `@litert-lm/core`) | No provider |
+| `flutter_edge_ai_litertlm` | Yes: EmbeddingGemma 2 (`.litertlm`) and EmbeddingGemma 1 or Gecko (`.tflite`), native and web | Yes, native on the CPU and the GPU. Refused on the NPU, on GPU_ARTISAN and on the web (no scoring in `@litert-lm/core`) | No provider |
 | `flutter_edge_ai_onnx` | Yes: a `.onnx` embedder with its tokenizer, natively on the hosts `flutter_edge_ai_onnx` supports (macOS arm64, Linux x64, Windows x64 and arm64, Android arm64, iOS arm64), and on the web for WordPiece (MiniLM-family) models only | No: the engine has no option scoring | No provider |
 | `flutter_edge_ai_llama` | Yes: a GGUF embedder, native and web (WebAssembly CPU and WebGPU) | No: the engine has no option scoring | No provider |
 | `flutter_edge_ai_mediapipe` | Not run: its image embedder takes images only, so every option needs image examples | No: no LLM engine since 2.0.0 | No provider |
@@ -364,8 +364,12 @@ options; take the rest from the file with
 `InferenceDeciderCalibration.fromModel()`. LiteTune's `bundle` prints only the
 `options:` part of the call; the question is in its `contract.json`. A file
 whose scoring `method` is `fresh_engine` (LiteTune's rule for Qwen 3.5 and
-LFM2) is refused by name. The decider reads the section from the
-`.litertlm` the model loaded, so a decision LiteTune writes into a LoRA file
+LFM2) is scored with a fresh session per option on the loaded engine, as its
+calibration was. A file scored with `rewind` on a model whose state a rewind
+does not restore (those two families) makes `createDecider` throw
+`DeciderUnsupportedException`: re-export the decision with LiteTune. A model
+whose file could not be read to tell is refused too; the log says why. The
+decider reads the section from the `.litertlm` the model loaded, so a decision LiteTune writes into a LoRA file
 (`bundle --lora-file`) is not read.
 
 ```dart
@@ -425,7 +429,8 @@ switch (answer.questionType) {
   `ArgumentError`; input whose prompt does not fit `maxTokens` throws
   `DeciderInputTooLongException` (`maxInputTokens`, `actualTokens`) — never
   truncated.
-- One decision costs one scoring pass per option (about 0.2 s for
+- One decision costs one scoring pass per option, and with `fresh_engine` a
+  prefill per option too (with `rewind`, about 0.2 s for
   6 options on an Apple-silicon Mac's CPU, several seconds for 50 or more). Many options by topic belong to an embedding decider.
 
 ## A decision model file (experimental)

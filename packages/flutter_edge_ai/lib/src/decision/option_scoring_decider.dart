@@ -47,8 +47,10 @@ const decisionAnswerLine = 'Answer with the id of one option.';
 const _optionalSectionKeys = {'method'};
 
 /// litetune's `method` values: one session rewound after each option, and
-/// an Engine per option (its rule for Qwen 3.5 and LFM2). A section without
-/// one, litetune 0.5.x's, was scored by rewinding.
+/// an Engine per option (its rule for Qwen 3.5 and LFM2), which a decider
+/// scores with a session per option on one engine
+/// ([OptionScorer.useSessionPerTarget]). A section without one, litetune
+/// 0.5.x's, was scored by rewinding.
 const _methodRewind = 'rewind';
 const _methodFreshEngine = 'fresh_engine';
 
@@ -89,6 +91,7 @@ final class DecisionSection {
     required this.question,
     required this.options,
     required this.noneOption,
+    required this.sessionPerOption,
     required this.terminator,
     required this.scoredLengths,
     required this.temperature,
@@ -187,19 +190,11 @@ final class DecisionSection {
       );
     }
     // The temperature and the threshold were fitted on scores taken this
-    // way; this release's scorers rewind one session.
+    // way, and a decider scores them the same way.
     final method = decoded.containsKey('method')
         ? decoded['method']
         : _methodRewind;
-    if (method == _methodFreshEngine) {
-      throw const FormatException(
-        'its options were scored with an Engine per option (method '
-        'fresh_engine, litetune\'s rule for Qwen 3.5 and LFM2); this release '
-        'scores them by rewinding one session, which its temperature and '
-        'threshold were not fitted on',
-      );
-    }
-    if (method != _methodRewind) {
+    if (method != _methodRewind && method != _methodFreshEngine) {
       throw FormatException(
         'its method ${jsonEncode(method)} is not rewind or fresh_engine',
       );
@@ -277,6 +272,7 @@ final class DecisionSection {
       question: question,
       options: List.unmodifiable(options),
       noneOption: noneOption,
+      sessionPerOption: method == _methodFreshEngine,
       terminator: terminator,
       scoredLengths: List.unmodifiable(rawLengths.cast<int>()),
       temperature: temperature.toDouble(),
@@ -293,6 +289,10 @@ final class DecisionSection {
 
   /// The id the model was trained to give for "none of these"; Choice only.
   final String? noneOption;
+
+  /// Whether each option was scored after a prefill of its own (method
+  /// `fresh_engine`) rather than after a rewind to the prompt (`rewind`).
+  final bool sessionPerOption;
 
   /// What follows each id in its target (`<end_of_turn>` for Gemma 3).
   final String terminator;
@@ -419,6 +419,7 @@ Future<Decider> createOptionScoringDecider(
     );
   }
   try {
+    if (section.sessionPerOption) await scorer.useSessionPerTarget();
     final targets = await optionTargets(scorer, section);
     throwIfDeciderCancelled(cancelToken);
     await scorer.prepare(targets.texts);
@@ -464,9 +465,14 @@ Future<Decider> createOptionScoringDecider(
     if (cancelled) {
       throw const DeciderCancelledException('The decision was cancelled.');
     }
-    Error.throwWithStackTrace(e, st);
+    Error.throwWithStackTrace(e is UnsupportedError ? _unsupported(e) : e, st);
   }
 }
+
+/// An engine's own [UnsupportedError] as the exception a decider documents:
+/// flutter_edge_ai_litertlm up to 1.25.2 lets litertlm_dart's through.
+DeciderUnsupportedException _unsupported(UnsupportedError e) =>
+    DeciderUnsupportedException(e.message ?? '$e');
 
 /// Throws [ArgumentError] unless [question], [options] and [calibration] are
 /// the ones [section] was trained and fitted with, and returns the decider's
@@ -708,6 +714,9 @@ final class OptionScoringDecider extends Decider {
     } on StateError {
       _stillWanted(token);
       rethrow;
+    } on UnsupportedError catch (e, st) {
+      _stillWanted(token);
+      Error.throwWithStackTrace(_unsupported(e), st);
     }
     _stillWanted(token);
     return result;

@@ -9,9 +9,13 @@
 //
 // What each step does mirrors litetune's ENGINE_SCRIPT (`decision_scripts.py`):
 // a session with no prompt template and a greedy TOP_P sampler, the prompt
-// prefilled, a checkpoint, then each target scored and rewound. From
-// LiteRT-LM 0.19.0 a target scores right after the prefill, which
-// `option_scoring_self_check.dart` checks (LiteRT-LM #3561).
+// prefilled, a checkpoint, then each target scored and rewound (litetune's
+// method `rewind`). For a model whose state a rewind does not restore
+// (litetune's method `fresh_engine`: LFM2, Qwen 3.5) each target is scored
+// instead in a session of its own on the same engine — the prompt prefilled,
+// then the target — with no checkpoint and no rewind. A target scores right
+// after the prefill, which `option_scoring_self_check.dart` checks (LiteRT-LM
+// #3561).
 
 import 'dart:convert';
 import 'dart:ffi';
@@ -102,8 +106,13 @@ Future<String> renderUserMessageOffMainIsolate({
   });
 }
 
-/// Scores each of [targets] after [prompt] in one fresh session; see
-/// `OptionScorer.score`.
+/// Scores each of [targets] after [prompt]; see `OptionScorer.score`.
+///
+/// With [sessionPerTarget] false, in one fresh session: the prompt is
+/// prefilled once, a checkpoint saved, and the session rewound to it after
+/// each target but the last. With [sessionPerTarget] true, each target in a
+/// fresh session of its own, the prompt prefilled in each, with no checkpoint
+/// and no rewind; the times then add up every session's.
 ///
 /// [stopFlagAddr] is the address of an `Int32` the caller sets to non-zero to
 /// stop the run: it is read before the prefill and before each target, and a
@@ -115,6 +124,7 @@ Future<ScoringRun> scoreTargetsOffMainIsolate({
   required List<String> targets,
   required int stopFlagAddr,
   required LiteRtLmLibrary library,
+  bool sessionPerTarget = false,
 }) {
   final isolateLogLevel = currentRuntimeLogLevel();
   return libraryCallOffMainIsolate(() {
@@ -129,20 +139,49 @@ Future<ScoringRun> scoreTargetsOffMainIsolate({
     stopIfAsked();
     final n = _Native(LiteRtLmBindings(openLiteRtLmLibrary(library)));
     n.b.litert_lm_clear_last_error();
-    final config = n.greedySessionConfig(applyPromptTemplate: false);
-    final Pointer<LiteRtLmSession> session;
-    try {
-      session = n.create(
-        'litert_lm_engine_create_session',
-        (out) => n.b.litert_lm_engine_create_session(
-          Pointer.fromAddress(engineAddr),
-          config,
-          out,
-        ),
-      );
-    } finally {
-      n.b.litert_lm_session_config_delete(config);
+    Pointer<LiteRtLmSession> openSession() {
+      final config = n.greedySessionConfig(applyPromptTemplate: false);
+      try {
+        return n.create(
+          'litert_lm_engine_create_session',
+          (out) => n.b.litert_lm_engine_create_session(
+            Pointer.fromAddress(engineAddr),
+            config,
+            out,
+          ),
+        );
+      } finally {
+        n.b.litert_lm_session_config_delete(config);
+      }
     }
+
+    if (sessionPerTarget) {
+      final prefillWatch = Stopwatch();
+      final scoreWatch = Stopwatch();
+      final scores = <List<double>>[];
+      for (final target in targets) {
+        stopIfAsked();
+        final session = openSession();
+        try {
+          prefillWatch.start();
+          n.prefill(session, prompt);
+          prefillWatch.stop();
+          scoreWatch.start();
+          scores.add(n.score(session, target));
+          scoreWatch.stop();
+        } finally {
+          prefillWatch.stop();
+          scoreWatch.stop();
+          n.b.litert_lm_session_delete(session);
+        }
+      }
+      return ScoringRun(
+        tokenScores: scores,
+        prefillTime: prefillWatch.elapsed,
+        scoreTime: scoreWatch.elapsed,
+      );
+    }
+    final session = openSession();
     final label = _checkpoint.toNativeUtf8();
     try {
       final prefillWatch = Stopwatch()..start();

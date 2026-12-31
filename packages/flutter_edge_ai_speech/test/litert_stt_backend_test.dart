@@ -50,4 +50,68 @@ void main() {
       throwsA(isA<StateError>()),
     );
   });
+
+  test(
+    'createModel refuses an ORT-GenAI folder, naming the ONNX backend',
+    () async {
+      const b = LiteRtSttBackend();
+      final spec = SttModelSpec(
+        name: 'whisper-onnx',
+        modelSource: FileSource('/m/genai_config.json'),
+        tokenizerSource: FileSource('/m/tokenizer.json'),
+        sttModelType: SttModelType.whisper,
+      );
+      for (final path in [r'/m/genai_config.json', r'C:\m\genai_config.json']) {
+        await expectLater(
+          () => b.createModel(
+            spec,
+            RuntimeConfig(
+              maxTokens: 0,
+              modelPath: path,
+              tokenizerPath: '/m/tokenizer.json',
+            ),
+          ),
+          throwsA(
+            isA<UnsupportedError>().having(
+              (e) => e.message,
+              'message',
+              contains('OnnxSttBackend'),
+            ),
+          ),
+          reason: path,
+        );
+      }
+    },
+  );
+
+  test('an ORT-GenAI folder of another model is refused without pointing to '
+      'OnnxSttBackend, which runs Whisper only', () async {
+    const b = LiteRtSttBackend();
+    for (final type in [SttModelType.moonshine, SttModelType.parakeet]) {
+      final spec = SttModelSpec(
+        name: 'other-onnx',
+        modelSource: FileSource('/m/genai_config.json'),
+        tokenizerSource: FileSource('/m/tokenizer.json'),
+        sttModelType: type,
+      );
+      await expectLater(
+        () => b.createModel(
+          spec,
+          const RuntimeConfig(
+            maxTokens: 0,
+            modelPath: '/m/genai_config.json',
+            tokenizerPath: '/m/tokenizer.json',
+          ),
+        ),
+        throwsA(
+          isA<UnsupportedError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains(type.name), isNot(contains('OnnxSttBackend'))),
+          ),
+        ),
+        reason: type.name,
+      );
+    }
+  });
 }

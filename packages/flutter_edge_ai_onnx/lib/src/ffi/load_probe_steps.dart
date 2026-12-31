@@ -103,8 +103,23 @@ final Uint8List loadProbeImage = base64Decode(
 /// encoder on: one second of a 440 Hz tone, 16 kHz mono PCM16 WAV.
 Uint8List loadProbeClip() {
   const rate = 16000;
-  const samples = rate;
-  final wav = ByteData(44 + samples * 2);
+  final pcm = ByteData(rate * 2);
+  for (var i = 0; i < rate; i++) {
+    pcm.setInt16(
+      i * 2,
+      (sin(2 * pi * 440 * i / rate) * 8000).round(),
+      Endian.little,
+    );
+  }
+  return pcm16MonoWav(pcm.buffer.asUint8List());
+}
+
+/// [pcm] (16-bit little-endian mono samples, an odd trailing byte left out)
+/// in a WAV file of the canonical 44-byte header at [sampleRate], the form
+/// ORT-GenAI's `OgaLoadAudiosFromBuffers` decodes.
+Uint8List pcm16MonoWav(Uint8List pcm, {int sampleRate = 16000}) {
+  final data = pcm.length & ~1;
+  final wav = ByteData(44 + data);
   void tag(int at, String text) {
     for (var i = 0; i < text.length; i++) {
       wav.setUint8(at + i, text.codeUnitAt(i));
@@ -113,21 +128,20 @@ Uint8List loadProbeClip() {
 
   const le = Endian.little;
   tag(0, 'RIFF');
-  wav.setUint32(4, 36 + samples * 2, le);
+  wav.setUint32(4, 36 + data, le);
   tag(8, 'WAVE');
   tag(12, 'fmt ');
   wav
     ..setUint32(16, 16, le)
     ..setUint16(20, 1, le) // PCM
     ..setUint16(22, 1, le) // mono
-    ..setUint32(24, rate, le)
-    ..setUint32(28, rate * 2, le)
-    ..setUint16(32, 2, le)
-    ..setUint16(34, 16, le);
+    ..setUint32(24, sampleRate, le)
+    ..setUint32(28, sampleRate * 2, le) // byte rate
+    ..setUint16(32, 2, le) // block align
+    ..setUint16(34, 16, le); // bits per sample
   tag(36, 'data');
-  wav.setUint32(40, samples * 2, le);
-  for (var i = 0; i < samples; i++) {
-    wav.setInt16(44 + i * 2, (sin(2 * pi * 440 * i / rate) * 8000).round(), le);
-  }
-  return wav.buffer.asUint8List();
+  wav.setUint32(40, data, le);
+  final bytes = wav.buffer.asUint8List();
+  bytes.setRange(44, 44 + data, pcm);
+  return bytes;
 }

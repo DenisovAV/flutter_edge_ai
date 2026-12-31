@@ -63,6 +63,10 @@ export 'src/web/onnx_embedding_backend_web.dart'
 // (fakes for unit tests). Exports NO symbols on web — see
 // `src/native_exports_stub.dart`'s doc for why (mirrors
 // `flutter_edge_ai_litertlm`'s `litert_bindings_stub.dart`).
+export 'src/web/onnx_stt_backend_web.dart'
+    if (dart.library.ffi) 'src/onnx_stt_backend.dart'
+    show OnnxSttBackend;
+
 export 'src/native_exports_stub.dart'
     if (dart.library.ffi) 'src/native_exports.dart';
 

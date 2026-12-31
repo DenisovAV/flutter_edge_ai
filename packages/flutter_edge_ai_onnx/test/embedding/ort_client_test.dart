@@ -1,7 +1,9 @@
 // Pure-function tests for `pickOnnxOutputIndex` — zero dlopen, zero fakes
 // (design D-T4's "zero dlopen" bar for host-verifiable unit tests).
 
-import 'package:flutter_edge_ai_onnx/src/runtime/ort_client.dart';
+// The public library's native exports, not the file itself: an app that writes
+// its own OrtClient uses these names. (The analyzer reads the library's web arm.)
+import 'package:flutter_edge_ai_onnx/src/native_exports.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

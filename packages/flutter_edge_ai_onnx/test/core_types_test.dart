@@ -5,9 +5,11 @@ library;
 
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai_onnx/src/core_types.dart';
 import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_log.dart';
 import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -60,6 +62,16 @@ void main() {
 
     final other = StateError('other');
     await expectLater(withCoreErrors(Stream.error(other)), emitsError(other));
+  });
+
+  test("a client sends this isolate's log to core's", () {
+    final print = debugPrint;
+    addTearDown(() => debugPrint = print);
+    final printed = <String?>[];
+    debugPrint = (message, {wrapWidth}) => printed.add(message);
+    GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+    runtimeLog('here');
+    expect(printed, ['here']);
   });
 
   test("a client's worker logs at core's level", () async {

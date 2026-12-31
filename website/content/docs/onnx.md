@@ -475,10 +475,11 @@ await recognizer.close();
   Every other platform, the web included, is refused with `UnsupportedError`.
 - **Beside `LiteRtSttBackend`** register both, in any order: this backend claims
   a Whisper model whose file is `genai_config.json`, and LiteRT takes the rest.
-- **The folder decides the backend.** LiteTune's CPU export runs on the CPU, also
-  when you ask for the GPU (a warning says so), and its WebGPU export runs on the
-  GPU and fails to load when you ask for the CPU. A CPU folder from another tool
-  whose encoder names no backend is tried on the GPU first.
+- **The folder decides the backend.** LiteTune's CPU export runs on the CPU. Asking
+  for the GPU there gives a warning and the CPU, or a failed load with
+  `backendFallback: false`. Its WebGPU export runs on the GPU and fails to load
+  when you ask for the CPU. A CPU folder whose encoder has no `session_options` is
+  tried on the GPU first, unless you ask for the CPU.
 - **One clip at a time, up to 30 seconds**; a longer one is cut to its first 30
   seconds. A transcript stops at 128 tokens, prompt included, with a warning in
   the log. There is no live transcription (`recognizer.streaming` is null).

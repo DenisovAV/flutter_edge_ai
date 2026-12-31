@@ -86,9 +86,10 @@ What works today, by engine package:
    `DeciderAnswer.probabilities` and `DeciderAnswer.confidence` are null on an
    embedding decider unless it was calibrated with
    `EmbeddingDeciderCalibration.fromLabelled` on held-out labelled requests; a
-   language-model decider always gives probabilities. With it `createDecider` refuses
-   (`ArgumentError`) rows it cannot calibrate on — all answered right with room to spare, or a
-   single row — so give it real, partly hard, requests. It also refuses rows
+   language-model decider always gives probabilities. With `fromLabelled`,
+   `createDecider` refuses (`ArgumentError`) rows it cannot calibrate on — all
+   answered right with room to spare, or a single row — so give it real, partly
+   hard, requests. It also refuses rows
    answered too poorly: it sorts them by their highest cosine to an option
    centroid and looks for a cut that answers the rows above it with at most
    `maxError` (default 0.05) of them wrong (top option not their label); when

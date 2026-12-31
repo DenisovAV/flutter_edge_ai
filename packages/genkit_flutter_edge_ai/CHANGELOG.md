@@ -2,6 +2,7 @@
 - Invalid UTF-8 in schema references falls back to prompt instructions (#1081).
 - Tool schemas preserve literal `$ref` and `$defs` property names (#1082).
 - Docs: the decider routing sample's size rule decides only over-long requests, so the classifier is asked.
+- Docs: a routing decider must answer a Choice question; how to route on a Noul one.
 
 ## 0.14.2
 - **Behaviour change:** `trimContext` estimates tool token costs and keeps the latest question and tool round (#1070).

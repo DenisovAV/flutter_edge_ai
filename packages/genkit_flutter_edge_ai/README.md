@@ -661,6 +661,8 @@ final router = defineHybridRouter(
 await router.warmUp(); // the decider and the on-device model, before the first request
 ```
 
+- The decider must answer a Choice question. With a Noul or a Score one the call and the warm-up
+  fail; see [Route on a Noul decider](#route-on-a-noul-decider).
 - The last user message's text is classified (or what `text:` picks); none is an abstain
   (`noText`), which goes to the policy's `onAbstain` (default `RouteDecision.only(kOnDevice)`).
 - `DeciderRouteClassifier.load` owns its decider: loading starts when it is created, and a load
@@ -687,6 +689,51 @@ await router.warmUp(); // the decider and the on-device model, before the first 
   history too.
 - The route info carries the label, the decider's abstain signal as `score`, the margin, and its
   method, calibration, space id and timings under `details`.
+
+### Route on a Noul decider
+
+A Noul decider answers with the probability of `yes`, and the threshold is the app's choice, so
+the classifier is a few lines of your own. A `RouteRule` cannot do it: rules are synchronous.
+
+```dart
+/// `yes` when the probability of yes reaches [threshold], else `no`.
+final class NoulRouteClassifier extends RouteClassifier {
+  const NoulRouteClassifier(this.decider, {required this.threshold});
+
+  /// From a model trained on a Noul question; the app keeps it open.
+  final Decider decider;
+  final double threshold;
+
+  @override
+  String get name => 'noul';
+
+  @override
+  Future<RouteVerdict> classify(
+    RouteRequest request, {
+    CancellationToken? cancel,
+  }) async {
+    final text = request.lastUserText;
+    if (text == null || text.trim().isEmpty) {
+      return const RouteVerdict.abstain('noText');
+    }
+    final token = CancelToken();
+    final detach = cancel?.onCancel(() => token.cancel('Genkit cancelled'));
+    try {
+      final answer = await decider.choose(
+        DeciderInput(EmbeddingInput.text(text)),
+        cancelToken: token,
+      );
+      final yes = answer.noul!; // null when the decider is not a Noul one
+      return RouteVerdict.label(yes >= threshold ? 'yes' : 'no');
+    } finally {
+      detach?.call();
+    }
+  }
+}
+```
+
+Map its labels in the policy: `labels: {'yes': RouteDecision.prefer(kCloud), 'no':
+RouteDecision.prefer(kOnDevice)}`.
 
 ## Known Limitations
 

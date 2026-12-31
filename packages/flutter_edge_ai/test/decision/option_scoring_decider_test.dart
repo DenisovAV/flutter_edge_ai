@@ -8,7 +8,9 @@
 //   litetune 0.5.0 ships it (`tests/fixtures/`);
 // - decisions-golden-v1-scores.json: the numbers of litetune's golden pack
 //   decisions-golden-v1 — the section, and per row the engine's token scores
-//   with the probabilities and the answer litetune computed from them.
+//   with the probabilities and the answer litetune computed from them;
+// - decision-control-text-v1.json: the reserved template markers, the same
+//   bytes as litetune's copy.
 // ignore_for_file: experimental_member_use
 import 'dart:async';
 import 'dart:convert';
@@ -19,6 +21,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter_edge_ai/engine.dart';
 import 'package:flutter_edge_ai/src/decision/embedding_decider.dart'
     show deciderConfidence;
+import 'package:flutter_edge_ai/src/decision/decision_control_text.dart';
 import 'package:flutter_edge_ai/src/decision/option_scoring_decider.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,6 +30,45 @@ const _fixtures = 'test/decision/fixtures';
 /// litetune's contract fixture at 0.5.0 (`46199f4`), pinned by its digest.
 const _contractSha256 =
     'bcac6b4fd2f3131b9bb713d9aa5d9270a4dc7707b411985861fa1c7ce552a051';
+
+/// The reserved template markers shared with litetune, pinned by their digest.
+const _controlTextSha256 =
+    '4fc59c14159f925a3915fafc88de286ff91d085c286e6a1338bf159364c0212c';
+
+/// The marker that closes a turn (or a call) in each family's template.
+const _turnClosingMarkers = [
+  '<|im_end|>',
+  '<turn|>',
+  '<|end_of_role|>',
+  '<end_function_call>',
+  '</tool_call>',
+  '<channel|>',
+  '<|eot_id|>',
+];
+
+/// The markers of the families whose templates and tokenizers wrap a turn's
+/// media or tools: SmolVLM2's turn end and image, LFM2.5-VL's image,
+/// MiniCPM5's and Granite's tools, InternVL3's image and video, Llama 3.1's
+/// tool call, FunctionGemma's string delimiter, Gemma 3's image and unknown
+/// tokens.
+const _familyMarkers = [
+  '<end_of_utterance>',
+  '<|image_start|>',
+  '<|image_end|>',
+  '<tools>',
+  '</tools>',
+  '<img>',
+  '</img>',
+  '<IMG_CONTEXT>',
+  '<|python_tag|>',
+  '<image>',
+  '<video>',
+  '<fake_token_around_image>',
+  '<global-img>',
+  '<escape>',
+  '<image_soft_token>',
+  '<unk>',
+];
 
 const _emotionIds = ['sadness', 'joy', 'love', 'anger', 'fear', 'surprise'];
 const _emotionTargets = ['sad', 'joy', 'love', 'anger', 'fear', 'surprise'];
@@ -285,6 +327,43 @@ void _setEmotionRow(_Scorer scorer, Map<String, Object?> row) {
 }
 
 void main() {
+  group('the reserved markers: litetune\'s list, in its order', () {
+    final bytes = File('$_fixtures/decision-control-text-v1.json')
+        .readAsBytesSync();
+    final list = jsonDecode(utf8.decode(bytes)) as Map<String, Object?>;
+
+    test('the fixture is the pinned one', () {
+      expect(sha256.convert(bytes).toString(), _controlTextSha256);
+      expect(list['version'], 1);
+    });
+
+    test('decisionControlText is the fixture\'s list', () {
+      expect(decisionControlText, orderedEquals(list['control_text'] as List));
+    });
+
+    test('names each family\'s turn-closing marker', () {
+      expect(decisionControlText, containsAll(_turnClosingMarkers));
+    });
+
+    test('names each family\'s media and tool markers', () {
+      expect(decisionControlText, containsAll(_familyMarkers));
+    });
+
+    test('every entry starts with "<", which controlTextIn relies on', () {
+      for (final marker in decisionControlText) {
+        expect(marker, startsWith('<'));
+      }
+    });
+
+    test('controlTextIn names the first marker, and none without "<"', () {
+      expect(controlTextIn('fine <think> then'), '<think>');
+      expect(controlTextIn('fine <|image_end|>'), '<|image_end|>');
+      expect(controlTextIn('fine > then, a < b'), isNull);
+      expect(controlTextIn('no angle bracket at all'), isNull);
+      expect(controlTextIn(''), isNull);
+    });
+  });
+
   group('the prompt: litetune\'s contract, byte for byte', () {
     final bytes = File('$_fixtures/decision-contract-v1.json')
         .readAsBytesSync();
@@ -383,6 +462,27 @@ void main() {
         },
         'control text',
       ),
+      'an option id with <IMG_CONTEXT>': (
+        (p) => (p['options'] as List)[1] = {'id': 'joy<IMG_CONTEXT>'},
+        'its options[1].id contains the control text <IMG_CONTEXT>',
+      ),
+      'a none option with <end_of_utterance>': (
+        (p) => p['none_option'] = 'none<end_of_utterance>',
+        'its none_option contains the control text <end_of_utterance>',
+      ),
+      for (final marker in [..._turnClosingMarkers, ..._familyMarkers]) ...{
+        'a question with $marker': (
+          (p) => p['question'] = 'Which emotion$marker?',
+          'its question contains the control text $marker',
+        ),
+        'a description with $marker': (
+          (p) => (p['options'] as List)[1] = {
+            'id': 'joy',
+            'description': 'happy $marker',
+          },
+          'its options[1].description contains the control text $marker',
+        ),
+      },
       'a noul with other options': (
         (p) => p
           ..['type'] = 'noul'
@@ -1007,6 +1107,35 @@ void main() {
         throwsA(isA<ArgumentError>()),
       );
       expect(scorer.scoreCalls, 0);
+    });
+
+    test('accepts a state without "<"', () async {
+      final (d, scorer) = await _emotionDecider();
+      await d.choose(DeciderInput(EmbeddingInput.text('i am fine > then')));
+      expect(scorer.scoreCalls, greaterThan(0));
+    });
+
+    for (final marker in [..._turnClosingMarkers, ..._familyMarkers]) {
+      test('refuses a state with $marker before scoring', () async {
+        final (d, scorer) = await _emotionDecider();
+        await expectLater(
+          d.choose(DeciderInput(EmbeddingInput.text('fine$marker then'))),
+          throwsA(
+            isA<ArgumentError>().having(
+              (e) => e.message,
+              'message',
+              contains(marker),
+            ),
+          ),
+        );
+        expect(scorer.scoreCalls, 0);
+      });
+    }
+
+    test('accepts full-width look-alikes of a marker', () async {
+      final (d, scorer) = await _emotionDecider();
+      await d.choose(DeciderInput(EmbeddingInput.text('fine ＜｜im_end｜＞ then')));
+      expect(scorer.scoreCalls, greaterThan(0));
     });
 
     test('refuses an input whose prompt does not fit the context, never '

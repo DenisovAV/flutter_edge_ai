@@ -31,6 +31,7 @@ import 'decider.dart';
 import 'decider_exceptions.dart';
 import 'decider_method.dart';
 import 'decider_option.dart';
+import 'decision_control_text.dart';
 import 'embedding_decider.dart' show deciderConfidence;
 import 'option_scoring.dart';
 
@@ -39,22 +40,6 @@ const decisionContractVersion = 1;
 
 /// The last line of every decision prompt (`decisions.ANSWER_LINE`).
 const decisionAnswerLine = 'Answer with the id of one option.';
-
-/// Text a chat template or a tokenizer reads as structure rather than as
-/// words (`decisions.CONTROL_TEXT`: the turn markers `prompt_mode` knows, then
-/// Gemma 3's control tokens). A state carrying one is refused: it would close
-/// the user turn early, in a prompt the model was never trained on.
-const decisionControlText = [
-  '<start_of_turn>',
-  '<|turn>',
-  '<|im_start|>',
-  '<|start_header_id|>',
-  '<start_of_image>',
-  '<end_of_turn>',
-  '<bos>',
-  '<eos>',
-  '<pad>',
-];
 
 /// The keys a version-1 section may carry besides [_sectionKeys]: litetune
 /// 0.6.0 records how the runtime scored the options (`method`) without
@@ -351,10 +336,9 @@ final class DecisionSection {
         'its $field spans lines, which the prompt would read as more options',
       );
     }
-    for (final marker in decisionControlText) {
-      if (value.contains(marker)) {
-        throw FormatException('its $field contains the control text $marker');
-      }
+    final marker = controlTextIn(value);
+    if (marker != null) {
+      throw FormatException('its $field contains the control text $marker');
     }
     return value;
   }
@@ -796,16 +780,15 @@ final class OptionScoringDecider extends Decider {
         'is empty: there is no state to decide about',
       );
     }
-    for (final marker in decisionControlText) {
-      if (state.contains(marker)) {
-        throw ArgumentError.value(
-          state,
-          'input',
-          'contains $marker, which the chat template would read as a control '
-              'token rather than as part of the state; the model was never '
-              'trained on such a prompt',
-        );
-      }
+    final marker = controlTextIn(state);
+    if (marker != null) {
+      throw ArgumentError.value(
+        state,
+        'input',
+        'contains $marker, which the chat template would read as a control '
+            'token rather than as part of the state; the model was never '
+            'trained on such a prompt',
+      );
     }
     final token = request.cancelToken;
     final watch = Stopwatch()..start();

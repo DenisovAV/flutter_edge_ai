@@ -48,7 +48,7 @@ Gemma 4 E2B is 2.6 GB and needs no token. On web install `LiteRtLmModels.gemma4E
 
 Supported models, their file types and engines: https://flutteredge.ai/docs/models.
 
-`install()` skips the download when the file is already installed from the same source, so calling it at every launch is safe. The latest install becomes the model `getActiveModel` loads. An install over the active model installs the new one first and makes it active, then removes the old one; the model `getActiveModel` built from the old one is closed first, so get the model again afterwards. On Android, iOS and desktop each network or asset install has a folder of its own (`FlutterEdgeAi.getModelPath` gives a file's path), outside Android and iOS backups.
+`install()` skips the download when the file is already installed from the same source, so calling it at every launch is safe. On web with `WebStorageMode.none` nothing is kept: the model downloads again after every page load. The latest install becomes the model `getActiveModel` loads. An install over the active model installs the new one first and makes it active, then removes the old one; the model `getActiveModel` built from the old one is closed first, so get the model again afterwards. On Android, iOS and desktop each network or asset install has a folder of its own (`FlutterEdgeAi.getModelPath` gives a file's path), outside Android and iOS backups.
 
 A gated repo needs a token, given once:
 
@@ -80,7 +80,7 @@ Embedders have the same call, `FlutterEdgeAi.installEmbedder().fromHuggingFace(r
 
 Other sources on the same builder: `.fromAsset(path)` for a model bundled in the app, `.fromFile(path)` for one already on disk, `.fromBundled(name)` for a platform-bundled resource. A `fromFile` file is used in place and stays the app's: uninstalling leaves it, and it is active again after a restart. Installing the same file name again from another source replaces the install.
 
-`modelType` tells flutter_edge_ai how the model writes tool calls and reasoning, and on some engines it also picks the prompt format. Gemma 3 and Gemma 3n are `ModelType.gemmaIt` — there is no `gemma3`. The full set: `ModelType.general`, `ModelType.gemmaIt`, `ModelType.gemma4`, `ModelType.deepSeek`, `ModelType.qwen`, `ModelType.qwen3`, `ModelType.qwen35`, `ModelType.llama`, `ModelType.hammer`, `ModelType.functionGemma`, `ModelType.phi`. A wrong type still generates text; tool calls and reasoning then arrive as raw text.
+`modelType` tells flutter_edge_ai how the model writes tool calls and reasoning, and on some engines it also picks the prompt format. Gemma 3 and Gemma 3n are `ModelType.gemmaIt` — there is no `gemma3`. The full set: `ModelType.general`, `ModelType.gemmaIt`, `ModelType.gemma4`, `ModelType.deepSeek`, `ModelType.qwen`, `ModelType.qwen3`, `ModelType.qwen35`, `ModelType.llama`, `ModelType.hammer`, `ModelType.functionGemma`, `ModelType.phi`. A wrong type still generates text, but tool calls and reasoning can then arrive as raw text.
 
 ## Traps
 
@@ -295,8 +295,8 @@ Android, and Intel NPUs on Windows. Linux Vulkan, Windows D3D12, iOS, Android
 CPU/PowerVR/MediaTek, and Linux arm64 accelerators use virtual
 sessions that replay full messages, including media, into one shared
 conversation. The `.litertlm` web engine has one runtime conversation per
-session, takes images and audio with Gemma 4 E2B's GPU export, and uses
-core's defaults, so pass `modelType:` for a non-Gemma model. Hybrid models such
+session, takes images and audio with Gemma 4 E2B's GPU export, and takes the
+installed model's type. Hybrid models such
 as LFM2 rebuild from full messages when recovery is needed and never rewind.
 Native sessions cost memory while idle: for Gemma 4 E2B about 10 MB each at
 `maxTokens: 1024` and 37 MB at 4096. Set

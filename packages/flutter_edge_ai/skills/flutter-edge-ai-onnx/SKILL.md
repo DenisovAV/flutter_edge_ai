@@ -54,7 +54,7 @@ await FlutterEdgeAi.installModel(
 
 Sessions, chats and streaming work as in the flutter-edge-ai-inference skill. `openSession` / `openChat` are available natively and on Web. On web, each session keeps its own history on the shared Transformers.js pipeline, holds no KV cache and is uncapped unless `maxConcurrentSessions` is set. Natively, each opened session has its own generator, whose KV cache is `maxTokens` × 2 × layers × KV heads × head size × dtype size once it has had a turn (0.75 MiB per token for Phi-3.5-mini int4); exceeding `maxConcurrentSessions` throws `StateError` (unset: 2 on Android and iOS, unlimited on desktop). `FlutterEdgeAi.openModel` remains unsupported (`UnsupportedError` on a supported host; `StateError` where no ONNX engine claims the spec), so use `getActiveModel`.
 
-Core's optional calls on ONNX (`flutter_edge_ai_onnx` 0.11.0):
+Core's optional calls on ONNX (since `flutter_edge_ai_onnx` 0.11.0):
 
 - `repetitionPenalty` on `openSession` / `openChat`: native and web.
 - `chat.lastTurnEnd` and `chat.lastTurnMetrics`: native and web; a stopped or closed turn has no metrics, and on web `inputTokens` is null.

@@ -83,9 +83,10 @@ What works today, by engine package:
    of their own, calibrated on spoken requests. Always handle
    `answer.choice == null`.
 4. A raw score is not a probability. `RankedOption.probability`,
-   `DeciderAnswer.probabilities` and `DeciderAnswer.confidence` are null unless
-   the decider was calibrated with `EmbeddingDeciderCalibration.fromLabelled`
-   on held-out labelled requests. `fromLabelled` refuses (`ArgumentError`)
+   `DeciderAnswer.probabilities` and `DeciderAnswer.confidence` are null on an
+   embedding decider unless it was calibrated with
+   `EmbeddingDeciderCalibration.fromLabelled` on held-out labelled requests; a
+   language-model decider always gives probabilities. `fromLabelled` refuses (`ArgumentError`)
    rows it cannot calibrate on — all answered right with room to spare, or a
    single row — so give it real, partly hard, requests. It also refuses rows
    answered too poorly: it sorts them by their highest cosine to an option

@@ -367,8 +367,9 @@ whose scoring `method` is `fresh_engine` (LiteTune's rule for Qwen 3.5 and
 LFM2) is scored with a fresh session per option on the loaded engine, as its
 calibration was. A file scored with `rewind` on a model whose state a rewind
 does not restore (those two families) makes `createDecider` throw
-`DeciderUnsupportedException`: re-export the decision with LiteTune. The decider reads the section from the
-`.litertlm` the model loaded, so a decision LiteTune writes into a LoRA file
+`DeciderUnsupportedException`: re-export the decision with LiteTune. A model
+whose file could not be read to tell is refused too; the log says why. The
+decider reads the section from the `.litertlm` the model loaded, so a decision LiteTune writes into a LoRA file
 (`bundle --lora-file`) is not read.
 
 ```dart

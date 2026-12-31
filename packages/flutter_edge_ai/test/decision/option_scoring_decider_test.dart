@@ -161,6 +161,9 @@ final class _Scorer extends OptionScorer {
   CancelToken? lastToken;
   Object? prepareError;
   Object? scoreError;
+
+  /// When set, `score` waits for it.
+  Completer<void>? scoreGate;
   bool closed = false;
 
   void spell(String text, List<int> ids) => _tokens[text] = ids;
@@ -225,6 +228,7 @@ final class _Scorer extends OptionScorer {
     lastPrompt = prompt;
     lastTargets = targets;
     lastToken = cancelToken;
+    if (scoreGate case final gate?) await gate.future;
     if (scoreError case final error?) throw error;
     return OptionScoringRun(
       tokenScores: [for (final t in targets) optionScores[t]!],
@@ -1378,6 +1382,20 @@ void main() {
       await pumpEventQueue();
       await d.close();
       scorer.tokenizeGate!.complete();
+      await expectLater(pending, throwsA(isA<DeciderCancelledException>()));
+    });
+
+    test('a close while the engine scores fails it as cancelled, not with '
+        'the engine\'s UnsupportedError', () async {
+      final (d, scorer) = await _emotionDecider();
+      scorer
+        ..scoreGate = Completer<void>()
+        ..scoreError = UnsupportedError('no rewind');
+      final pending = d.choose(DeciderInput(EmbeddingInput.text('hello')));
+      await pumpEventQueue();
+      expect(scorer.scoreCalls, 1);
+      await d.close();
+      scorer.scoreGate!.complete();
       await expectLater(pending, throwsA(isA<DeciderCancelledException>()));
     });
 

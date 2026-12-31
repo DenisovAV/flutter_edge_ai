@@ -387,8 +387,9 @@ final decider = await model.createDecider(
   prefills the prompt once and rewinds to it after each option;
   `fresh_engine`, LiteTune's method for LFM2 and Qwen 3.5, scores each option
   in a fresh session with a prefill of its own. A `rewind` decision on a model
-  with linear attention state, such as those two, is a
-  `DeciderUnsupportedException`: re-export the decision with LiteTune.
+  with linear attention state, such as those two, makes `createDecider` throw
+  `DeciderUnsupportedException`: re-export the decision with LiteTune. So does
+  one on a model whose file could not be read to tell; the log says why.
 - It runs natively on the CPU or the GPU. The web, the NPU, a GPU_ARTISAN
   bundle and a file without the section are a `DeciderUnsupportedException`.
 - An input whose prompt does not fit `maxTokens` is a

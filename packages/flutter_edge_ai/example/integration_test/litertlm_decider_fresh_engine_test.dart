@@ -111,10 +111,7 @@ void main() {
       final rewinding = await model.openOptionScorer();
       try {
         await expectLater(
-          () async {
-            await rewinding.prepare(const ['no', 'yes']);
-            await rewinding.score('prompt', const ['no', 'yes']);
-          }(),
+          rewinding.prepare(const ['no', 'yes']),
           throwsA(
             isA<DeciderUnsupportedException>().having(
               (e) => e.message,

@@ -7,10 +7,10 @@ import 'package:flutter_edge_ai_embeddings/wordpiece_embedding_tokenizer.dart';
 import 'package:flutter_edge_ai_embeddings/src/wordpiece_tokenizer_json.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-String _wordPieceJson() {
+String _wordPieceJson({bool withType = true}) {
   return jsonEncode({
     'model': {
-      'type': 'WordPiece',
+      if (withType) 'type': 'WordPiece',
       'unk_token': '[UNK]',
       'continuing_subword_prefix': '##',
       'max_input_chars_per_word': 100,
@@ -39,6 +39,42 @@ void main() {
       final tokenizer = parseWordPieceTokenizerJson(_wordPieceJson());
       final result = tokenizer.encode('', 'hello');
       expect(result.ids, [101, 7592, 102]);
+    });
+
+    test('a file without model.type is read as WordPiece by its fields '
+        '(google-bert/bert-base-uncased)', () {
+      final tokenizer = parseWordPieceTokenizerJson(
+        _wordPieceJson(withType: false),
+      );
+      expect(tokenizer.encode('', 'hello').ids, [101, 7592, 102]);
+    });
+
+    test('a file without model.type that is not WordPiece is refused', () {
+      const wordPiece = <String, Object?>{
+        'unk_token': '[UNK]',
+        'continuing_subword_prefix': '##',
+        'max_input_chars_per_word': 100,
+        'vocab': {'[UNK]': 0},
+      };
+      for (final model in <Map<String, Object?>>[
+        // Each field is required.
+        for (final field in wordPiece.keys) {...wordPiece}..remove(field),
+        // BPE has merges, and Unigram's vocabulary is a list.
+        {...wordPiece, 'merges': <String>[]},
+        {...wordPiece, 'vocab': <Object?>[]},
+      ]) {
+        final text = jsonEncode({'model': model});
+        expect(
+          () => parseWordPieceTokenizerJson(text),
+          throwsA(isA<UnsupportedError>()),
+          reason: text,
+        );
+        expect(
+          () => WordPieceEmbeddingTokenizer.fromJsonString(text),
+          throwsFormatException,
+          reason: text,
+        );
+      }
     });
 
     test('throws UnsupportedError for a non-WordPiece tokenizer.json (BPE — '

@@ -2,6 +2,7 @@
 
 - Require dart_sentencepiece_tokenizer 1.4.4: space runs and Gecko ids match SentencePiece; re-index Gecko stores.
 - BPE `.model` files with user-defined pieces are no longer refused for their normalizer.
+- A WordPiece `tokenizer.json` without `model.type` loads (`google-bert/bert-base-uncased`).
 
 ## 2.3.3
 - README: the shared native cache is `litertlm_dart`'s since core 2.7.0.

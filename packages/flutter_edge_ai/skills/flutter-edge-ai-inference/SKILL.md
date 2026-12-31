@@ -48,7 +48,7 @@ Gemma 4 E2B is 2.6 GB and needs no token. On web install `LiteRtLmModels.gemma4E
 
 Supported models, their file types and engines: https://flutteredge.ai/docs/models.
 
-`install()` skips the download when the file is already installed from the same source, so calling it at every launch is safe. On web with `WebStorageMode.none` nothing is kept: the model downloads again after every page load. The latest install becomes the model `getActiveModel` loads. An install over the active model installs the new one first and makes it active, then removes the old one; the model `getActiveModel` built from the old one is closed first, so get the model again afterwards. On Android, iOS and desktop each network or asset install has a folder of its own (`FlutterEdgeAi.getModelPath` gives a file's path), outside Android and iOS backups.
+`install()` skips the download when the file is already installed from the same source, so calling it at every launch is safe. On web with `WebStorageMode.none` nothing is kept: the model downloads again after every page load (web ONNX text generation is the exception: Transformers.js downloads and caches it). The latest install becomes the model `getActiveModel` loads. An install over the active model installs the new one first and makes it active, then removes the old one; the model `getActiveModel` built from the old one is closed first, so get the model again afterwards. On Android, iOS and desktop each network or asset install has a folder of its own (`FlutterEdgeAi.getModelPath` gives a file's path), outside Android and iOS backups.
 
 A gated repo needs a token, given once:
 

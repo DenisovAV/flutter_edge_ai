@@ -808,7 +808,8 @@ final matches = await photos.search(query: EmbeddingInput.text('a red bicycle'))
 ```
 
 The active embedder embeds images with the EmbeddingGemma 2 440m or 740m
-bundle (above). With any other
+bundle (above). MediaPipe's image embedder (`flutter_edge_ai_mediapipe`) embeds
+images only, so its index is searched with images, not text. With any other
 model — the 270m, EmbeddingGemma 1, Gecko, ONNX, a GGUF —
 `getActiveEmbedder(supportImage: true)`, and therefore `open()` of an image
 index with the active embedder, fails with `EmbeddingLoadException`. A
@@ -1049,7 +1050,7 @@ await FlutterEdgeAi.dispose(); // resets core's registries; closes no model
 | `VectorStoreRepository` (`implements`), `readEmbeddingProfile`/`bindEmbeddingProfile` | `abstract base class` (`extends`), `readBinding()`/`bind(VectorStoreBinding)` |
 
 Upgrade every flutter_edge_ai package together: the stores of this release
-need flutter_edge_ai_rag 1.1 (`flutter_edge_ai_sqlite` 2.2 needs 1.2).
+need `flutter_edge_ai_rag` 1.3.
 
 ## Moving from 1.x core RAG to 2.0
 
@@ -1103,8 +1104,8 @@ location.
   EmbeddingGemma 2 its `actualTokens` is the exact count.
 - `EmbeddingLoadException` from `open()` of an image index: the installed
   model has no vision encoder — "has no vision encoder; install
-  embeddinggemma-2-text-vision-440m" on the 270m — or is not an EmbeddingGemma
-  2 bundle. From an audio index: "has no audio encoder; install
+  embeddinggemma-2-text-vision-440m" on the 270m — or is neither an
+  EmbeddingGemma 2 bundle nor MediaPipe's image embedder. From an audio index: "has no audio encoder; install
   embeddinggemma-2-740m" on the 270m and the 440m, natively and on Web.
 - `EmbeddingFormatNotSupportedException` from `add` or `search` on an image
   index: HEIC, WebP, TIFF or AVIF; convert to JPEG or PNG.

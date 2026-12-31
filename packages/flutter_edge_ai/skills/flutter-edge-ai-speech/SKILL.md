@@ -66,6 +66,22 @@ Whisper tiny is weak outside English. Whisper base int8 is the next size up in t
 
 A Whisper `.tflite` exported with litert-torch (stateful, KV-cache decoder) loads as `SttModelType.whisper` like a catalog file: the decoder is read from the file. The file is `asr_model.tflite`, which `litert_torch.generative.export_hf … --task=automatic_speech_recognition` keeps only with `--keep_temporary_files=True` (otherwise only `model.litertlm` is left). Run on Linux x64, macOS, the iOS simulator and Android (Adreno 616), not on Windows. Its `.litertlm` container (and litert-community's `whisper_tiny_30s_i8*.litertlm`) loads too, with the same `tokenizer.json`: the model section is copied once to the app's cache; its metadata must say Whisper, and any input setting or prompt it states must be STT's (English prompt, 16 kHz / 30 s / 80 mel bins), anything else is refused; run on Linux x64 and Android (Adreno 616).
 
+A Whisper exported as an ORT-GenAI folder (`genai_config.json` with `model.type` `whisper`, such as LiteTune's `stt` exports) runs through `OnnxSttBackend` of `flutter_edge_ai_onnx`, not through this package, and on macOS arm64 only: every other host and the web throw `UnsupportedError`. Register it next to `LiteRtSttBackend`, in any order, and install the folder by two of its files; `getActiveStt` and `transcribe` are the same.
+
+```dart
+import 'package:flutter_edge_ai_onnx/flutter_edge_ai_onnx.dart';
+
+await FlutterEdgeAi.initialize(
+  sttBackends: [OnnxSttBackend(), LiteRtSttBackend()],
+);
+final String folder = '/path/to/whisper-ort-genai';
+await FlutterEdgeAi.installStt()
+    .modelFromFile('$folder/genai_config.json')
+    .tokenizerFromFile('$folder/tokenizer.json')
+    .ofType(SttModelType.whisper)
+    .install();
+```
+
 ## Live transcription and voice activity detection
 
 Parakeet CTC transcribes a stream as it arrives (`SpeechRecognizer.streaming` is not null for it). Each update brings text that is final (`TranscriptUpdate.confirmedDelta`, append it) and a tail that may still change (`TranscriptUpdate.unconfirmed`, replace the previous one). The input is the same 16 kHz mono 16-bit PCM as `transcribe`, in chunks of any size: record at 16 kHz, nothing resamples.

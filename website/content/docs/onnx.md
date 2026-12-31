@@ -1,6 +1,6 @@
 ---
 title: ONNX Runtime
-description: Run ONNX models on-device — text generation via ORT-GenAI and embeddings via plain ONNX Runtime — across five native platforms (dart:ffi) and the web (Transformers.js / onnxruntime-web).
+description: Run ONNX models on-device — text generation via ORT-GenAI and embeddings via plain ONNX Runtime — across five native platforms (dart:ffi) and the web (Transformers.js / onnxruntime-web), and Whisper speech-to-text on macOS.
 meta:
   - property: og:image
     content: https://flutteredge.ai/images/og-image.png
@@ -8,18 +8,22 @@ meta:
 
 flutter_edge_ai's engines are **pluggable**: you register them in
 `FlutterEdgeAi.initialize(...)`, and the registry picks one per model by its
-declared `ModelFileType`. `flutter_edge_ai_onnx` adds two of them from the
+declared `ModelFileType`. `flutter_edge_ai_onnx` adds three of them from the
 [ONNX Runtime](https://onnxruntime.ai) family:
 
 - **`OnnxEngine`** — text generation via **ORT-GenAI**.
 - **`OnnxEmbeddingBackend`** — embeddings via **plain ONNX Runtime** (no
   generation).
+- **`OnnxSttBackend`** — speech-to-text for Whisper ORT-GenAI folders, on macOS
+  arm64 only so far: see
+  [Speech-to-text](#speech-to-text--onnxsttbackend).
 
-On **native** platforms both are pure `dart:ffi` — no JVM, no gRPC — and each
+On **native** platforms they are pure `dart:ffi` — no JVM, no gRPC — and each
 drives the native library from a long-lived worker isolate, so no FFI pointer
 crosses an isolate boundary. On **Web** there is no FFI: generation runs through
 Transformers.js and embeddings through onnxruntime-web, behind the same public
-API. Either arm can be registered on its own — they don't depend on each other.
+API; there is no speech-to-text there. Each can be registered on its own — they
+don't depend on each other.
 
 ## Platforms
 
@@ -442,6 +446,45 @@ throws `EmbeddingLoadException`). `maxInputTokens` is the graph's static
 sequence length, or null for a dynamic-shape graph; a static graph is padded,
 never truncated, so a longer input throws `EmbeddingInputTooLongException`.
 The pass is `OnnxEmbeddingPass`.
+
+## Speech-to-text — `OnnxSttBackend`
+
+Transcribes with a Whisper exported as an ORT-GenAI folder, such as LiteTune's
+`stt` exports: `genai_config.json` with `model.type` `whisper`, the encoder and
+decoder `.onnx` files, `audio_processor_config.json` and `tokenizer.json`. The
+folder is installed from disk by two of its files, and the rest is the
+[speech API](/docs/speech#audio-format):
+
+```dart
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_onnx/flutter_edge_ai_onnx.dart';
+
+await FlutterEdgeAi.initialize(sttBackends: const [OnnxSttBackend()]);
+await FlutterEdgeAi.installStt()
+    .modelFromFile('$folder/genai_config.json')
+    .tokenizerFromFile('$folder/tokenizer.json')
+    .ofType(SttModelType.whisper)
+    .install();
+
+final recognizer = await FlutterEdgeAi.getActiveStt(language: 'sw');
+final transcript = await recognizer.transcribe(pcm); // 16 kHz mono 16-bit PCM
+await recognizer.close();
+```
+
+- **macOS arm64 only**, on the CPU and WebGPU: the one host it has been run on.
+  Every other platform, the web included, is refused with `UnsupportedError`.
+- **Beside `LiteRtSttBackend`** register both, in any order: this backend claims
+  a Whisper model whose file is `genai_config.json`, and LiteRT takes the rest.
+- **The folder decides the backend.** A CPU export runs on the CPU and a WebGPU
+  export on the GPU; asking for the other one does not move it.
+- **One clip at a time, up to 30 seconds**; a longer one is cut to its first 30
+  seconds. A transcript stops at 128 tokens, prompt included, with a warning in
+  the log. There is no live transcription (`recognizer.streaming` is null).
+- An English-only (`.en`) checkpoint is refused at load.
+
+The package's
+[README](https://pub.dev/packages/flutter_edge_ai_onnx) has the details of the
+decoding and of each refusal.
 
 ## Web setup
 

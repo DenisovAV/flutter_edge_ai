@@ -57,6 +57,11 @@ await FlutterEdgeAi.initialize(
 );
 ```
 
+A Whisper exported as an ORT-GenAI folder runs through `OnnxSttBackend` of
+`flutter_edge_ai_onnx` instead, on macOS arm64 only so far, with the same
+recognizer API: see
+[ONNX Runtime](/docs/onnx#speech-to-text--onnxsttbackend).
+
 ## Install a model + transcribe
 
 Install moonshine-tiny (model + tokenizer) once, then transcribe raw PCM. The
@@ -141,7 +146,8 @@ moonshine or Parakeet — neither has a language token to set.
 
 The moonshine repos are public, so no HuggingFace token is required. For gated
 models pass a token to `initialize(huggingFaceToken: ...)` or per source
-(`.modelFromNetwork(url, token: ...)`).
+(`.modelFromNetwork(url, token: ...)`); [where each token is
+sent](/docs/getting-started#where-the-hugging-face-token-goes).
 
 ## Audio format
 

@@ -33,7 +33,7 @@ const _contractSha256 =
 
 /// The reserved template markers shared with litetune, pinned by their digest.
 const _controlTextSha256 =
-    '60343fd2d8b618494e422d124566c1a61b3cc5f7db6a29718a443b19b3058a07';
+    '4fc59c14159f925a3915fafc88de286ff91d085c286e6a1338bf159364c0212c';
 
 /// The marker that closes a turn (or a call) in each family's template.
 const _turnClosingMarkers = [
@@ -49,7 +49,8 @@ const _turnClosingMarkers = [
 /// The markers of the families whose templates and tokenizers wrap a turn's
 /// media or tools: SmolVLM2's turn end and image, LFM2.5-VL's image,
 /// MiniCPM5's and Granite's tools, InternVL3's image and video, Llama 3.1's
-/// tool call, FunctionGemma's string delimiter, Gemma 3's image token.
+/// tool call, FunctionGemma's string delimiter, Gemma 3's image and unknown
+/// tokens.
 const _familyMarkers = [
   '<end_of_utterance>',
   '<|image_start|>',
@@ -66,6 +67,7 @@ const _familyMarkers = [
   '<global-img>',
   '<escape>',
   '<image_soft_token>',
+  '<unk>',
 ];
 
 const _emotionIds = ['sadness', 'joy', 'love', 'anger', 'fear', 'surprise'];

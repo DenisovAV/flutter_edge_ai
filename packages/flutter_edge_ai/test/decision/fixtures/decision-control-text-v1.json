@@ -107,6 +107,7 @@
     "<fake_token_around_image>",
     "<global-img>",
     "<escape>",
-    "<image_soft_token>"
+    "<image_soft_token>",
+    "<unk>"
   ]
 }

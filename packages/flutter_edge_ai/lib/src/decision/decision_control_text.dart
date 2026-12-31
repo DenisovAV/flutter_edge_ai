@@ -124,6 +124,7 @@ const decisionControlText = [
   '<global-img>',
   '<escape>',
   '<image_soft_token>',
+  '<unk>',
 ];
 
 /// The first entry of [decisionControlText] that [text] contains, or null.

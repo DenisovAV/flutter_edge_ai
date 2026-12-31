@@ -590,7 +590,7 @@ probabilities. For the calibration as LiteTune fitted it, load the model with
 
 Measured with an LFM2.5 350M yes/no decision (`fresh_engine`, int8) on a OnePlus 13
 (Snapdragon 8 Elite, Android 16) against an Apple M5 Pro CPU, 20 inputs: the
-phone's CPU gave the same probabilities, in about 0.43 s each. Its GPU differed by
+phone's CPU gave the same probabilities, in about 0.44 s each. Its GPU differed by
 up to 0.044, in about 0.24 s each, and one answer changed sides, from 0.471 to
 0.514.
 

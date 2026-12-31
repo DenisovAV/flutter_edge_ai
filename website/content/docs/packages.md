@@ -103,7 +103,7 @@ from core.
 
 `flutter_edge_ai_onnx` adds a second inference/embedding stack alongside
 LiteRT-LM: **ONNX Runtime** — `dart:ffi` on native (no JVM, no
-gRPC), Transformers.js / onnxruntime-web on Web. Two independent arms, either
+gRPC), Transformers.js / onnxruntime-web on Web. Three independent arms, each
 can be registered on its own:
 
 - **`OnnxEngine`** — text generation via [ORT-GenAI](https://github.com/microsoft/onnxruntime-genai)

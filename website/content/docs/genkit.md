@@ -568,7 +568,7 @@ without a `kOnDevice` target; false on a fallback target skips it.
 
 `genkit_flutter_edge_ai`'s `DeciderRouteClassifier.load` turns an EmbeddingGemma 2
 decider (or a language model's, or a decision model's) into the router's classifier; its options
-are the labels:
+are the labels. The decider must answer a Choice question:
 
 ```dart
 final intents = DeciderRouteClassifier.load(() async {
@@ -597,7 +597,41 @@ applies to that request, so in a policy with a label that must stay on the
 device make it `RouteDecision.only(kOnDevice)`, not the cloud.
 `RouteRule.inputSize` does not fit here: it decides every request, so the
 classifier is never asked, and it counts the system prompt and the history too.
-See [Decisions](/docs/decisions).
+
+With a Noul or a Score decider the call and the warm-up fail. To route on a
+Noul decider, compare its probability of `yes` with your own threshold in a
+classifier of your own (a `RouteRule` cannot: rules are synchronous):
+
+```dart
+/// `yes` when the probability of yes reaches [threshold], else `no`.
+final class NoulRouteClassifier extends RouteClassifier {
+  const NoulRouteClassifier(this.decider, {required this.threshold});
+
+  final Decider decider; // from a model trained on a Noul question
+  final double threshold;
+
+  @override
+  String get name => 'noul';
+
+  @override
+  Future<RouteVerdict> classify(
+    RouteRequest request, {
+    CancellationToken? cancel,
+  }) async {
+    final text = request.lastUserText;
+    if (text == null || text.trim().isEmpty) {
+      return const RouteVerdict.abstain('noText');
+    }
+    final answer = await decider.choose(
+      DeciderInput(EmbeddingInput.text(text)),
+    );
+    final yes = answer.noul!; // null when the decider is not a Noul one
+    return RouteVerdict.label(yes >= threshold ? 'yes' : 'no');
+  }
+}
+```
+
+Map `yes` and `no` in the policy's `labels`. See [Decisions](/docs/decisions).
 
 ### Errors
 

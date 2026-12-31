@@ -12,7 +12,10 @@ import 'package:genkit_hybrid/genkit_hybrid.dart';
 /// EmbeddingGemma 2 decider (`EmbeddingModel.createDecider` /
 /// `loadDecider`), a language-model one (`InferenceModel.createDecider`) or
 /// a decision model's (`DecisionModel.createDecider`). Its options are the
-/// labels; map them to targets in the policy's `labels`. A decision model
+/// labels; map them to targets in the policy's `labels`. The decider must
+/// answer a Choice question: with a Noul or a Score one the call and the
+/// warm-up fail. To route on those, extend [RouteClassifier] and make the
+/// label from the answer yourself. A decision model
 /// that fails closes itself and its deciders: hand out a decider of the one
 /// `FlutterEdgeAi.getActiveDecisionModel` builds next.
 ///
@@ -223,7 +226,8 @@ final class _DeciderClosed implements Exception {
 
 /// A genkit_hybrid [RouteClassifier] that owns its decider: [load] makes it,
 /// starting when the classifier is created, and the classifier keeps it for
-/// every request, as `deciderRouteClassifier` does over a provider.
+/// every request, as `deciderRouteClassifier` does over a provider. The
+/// decider must answer a Choice question, as there.
 ///
 /// A load that fails fails the requests waiting for it, never routed around,
 /// and the next request loads again. [reload] makes a new decider (a refit)

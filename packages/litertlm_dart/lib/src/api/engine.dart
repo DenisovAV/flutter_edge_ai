@@ -1593,9 +1593,10 @@ final class Engine {
   ///
   /// On an engine whose text model runs on the NPU it is an
   /// [UnsupportedError]: the NPU executor rolls back one token, not a
-  /// target. Without [sessionPerTarget] it is an [UnsupportedError] too on a
-  /// model whose file declares linear attention state: a rewind there moves
-  /// the step back but not that state. Whether a rewind on this LiteRT-LM
+  /// target, and a session per target has not been measured there. Without
+  /// [sessionPerTarget] it is an [UnsupportedError] too on a model whose file
+  /// declares linear attention state: a rewind there moves the step back but
+  /// not that state. Whether a rewind on this LiteRT-LM
   /// build scores a target as a fresh session would (LiteRT-LM #3561) is for
   /// the caller to check before trusting the scores, once per model: a fixed
   /// pair must score differently, and repeats must be bit-identical.
@@ -1609,7 +1610,8 @@ final class Engine {
     if (backend is NpuBackend) {
       throw UnsupportedError(
         'Option scoring does not run on the NPU: its executor rolls back one '
-        'token, not a target. Load the generic bundle on the CPU or the GPU.',
+        'token, not a target, and a session per target has not been measured '
+        'there. Load the generic bundle on the CPU or the GPU.',
       );
     }
     if (!sessionPerTarget && _linearAttentionState == true) {

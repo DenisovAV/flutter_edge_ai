@@ -160,7 +160,13 @@ void main() {
           isA<DeciderUnsupportedException>().having(
             (e) => e.message,
             'message',
-            contains('linear attention state'),
+            allOf(
+              contains('linear attention state'),
+              contains('Re-export the decision with LiteTune'),
+              contains('fresh_engine'),
+              // litertlm_dart's parameter, which an app cannot set.
+              isNot(contains('sessionPerTarget')),
+            ),
           ),
         ),
       );
@@ -271,6 +277,52 @@ void main() {
       expect(client.runs.sublist(runsBefore), isNotEmpty);
       expect(client.runs.sublist(runsBefore), everyElement(isTrue));
       await fresh.close();
+    });
+
+    test('each way keeps its own check: one that passed is not run again, and '
+        'one that failed is', () async {
+      Future<int> prepare(
+        FfiInferenceModel model,
+        _Client client, {
+        required bool sessionPerTarget,
+        required bool passes,
+      }) async {
+        final runsBefore = client.runs.length;
+        final scorer = await model.openOptionScorer();
+        if (sessionPerTarget) await scorer.useSessionPerTarget();
+        await expectLater(
+          scorer.prepare(targets),
+          passes ? completes : throwsA(isA<DeciderUnsupportedException>()),
+        );
+        await scorer.close();
+        return client.runs.length - runsBefore;
+      }
+
+      for (final failingPerTarget in [false, true]) {
+        final client = failingPerTarget
+            ? _Client(sessionShift: 0.5)
+            : _Client(rewindShift: 0.5);
+        final model = _model(client, linearAttentionState: false);
+        // The way that passes: checked once, for that way only.
+        Future<int> passing() => prepare(
+          model,
+          client,
+          sessionPerTarget: !failingPerTarget,
+          passes: true,
+        );
+        // The way that fails: checked, and refused, every time.
+        Future<int> refused() => prepare(
+          model,
+          client,
+          sessionPerTarget: failingPerTarget,
+          passes: false,
+        );
+        expect(await passing(), greaterThan(0));
+        expect(await passing(), 0, reason: 'the check that passed is kept');
+        expect(await refused(), greaterThan(0));
+        expect(await refused(), greaterThan(0), reason: 'it runs again');
+        expect(await passing(), 0, reason: 'the other way\'s stays');
+      }
     });
   });
 }

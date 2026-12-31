@@ -16,7 +16,9 @@
 //                   litert-lm's Python API with this build's libLiteRtLm, or
 //                   an engine per option); asserted to 1e-9
 // as ~/models/decisions-fresh/<pack>/ (macOS, container Documents fallback),
-// or name it with --dart-define=DECIDER_FRESH_PACK=<dir>.
+// or name it with --dart-define=DECIDER_FRESH_PACK=<dir>. With no pack staged
+// the suite is one skipped test that says so; a named pack that is not there
+// fails.
 //
 // Against Google's litert-lm wheel the probabilities of a dynamic-int8 bundle
 // differ by up to ~0.04 on this build (its CPU int8 arithmetic, not the
@@ -70,16 +72,24 @@ void main() {
   final packs = _packs();
   InferenceModel? active;
 
-  setUpAll(registerTestEngines);
   tearDownAll(() async => active?.close());
 
-  test('a fresh_engine pack is staged', () {
-    expect(packs, isNotEmpty, reason: 'stage one as the header says');
-  });
+  if (packs.isEmpty) {
+    test(
+      'a fresh_engine pack is staged',
+      () => fail('no model.litertlm and rows.jsonl in $_packDefine'),
+      skip: _packDefine.isEmpty
+          ? 'no fresh_engine pack in ~/models/decisions-fresh/ (or the '
+                'container\'s Documents/decisions-fresh/): stage one as the '
+                'header of this file says'
+          : null,
+    );
+  }
 
   for (final pack in packs) {
     final name = pack.uri.pathSegments.where((s) => s.isNotEmpty).last;
     test('$name: every row decided with a session per option', () async {
+      await registerTestEngines();
       await FlutterEdgeAi.installModel(
         modelType: ModelType.general,
         fileType: ModelFileType.litertlm,
@@ -131,9 +141,19 @@ void main() {
       final expected = expectedFile.existsSync()
           ? (jsonDecode(expectedFile.readAsStringSync()) as List).cast<num>()
           : null;
-      final rows = File(
-        '${pack.path}/rows.jsonl',
-      ).readAsLinesSync().where((l) => l.trim().isNotEmpty).take(_rowsToRun);
+      final rows = File('${pack.path}/rows.jsonl')
+          .readAsLinesSync()
+          .where((l) => l.trim().isNotEmpty)
+          .take(_rowsToRun)
+          .toList();
+      expect(rows, isNotEmpty, reason: 'rows.jsonl holds no row');
+      if (expected != null) {
+        expect(
+          expected.length,
+          greaterThanOrEqualTo(rows.length),
+          reason: 'expected.json holds fewer rows than are decided',
+        );
+      }
       var largest = 0.0;
       var i = 0;
       try {
@@ -156,9 +176,7 @@ void main() {
           );
           final p =
               answer.noul ?? answer.probabilities!.values.reduce(math.max);
-          final want = expected != null && i < expected.length
-              ? expected[i].toDouble()
-              : null;
+          final want = expected?[i].toDouble();
           if (want != null) largest = math.max(largest, (p - want).abs());
           // ignore: avoid_print
           print(
@@ -170,7 +188,6 @@ void main() {
       } finally {
         await decider.close();
       }
-      expect(i, greaterThan(0), reason: 'rows.jsonl holds no row');
       if (expected != null) {
         // ignore: avoid_print
         print('[decider-fresh] $name max |p - expected|=$largest');

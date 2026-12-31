@@ -339,9 +339,9 @@ base class FfiInferenceModel extends InferenceModel {
   /// Scores on the CPU and on the GPU. The GPU's scores are not the CPU's,
   /// and the calibration in a bundle is fitted on CPU probabilities; in a
   /// debug or profile build the self-check runs on either before the first
-  /// decision (a release build skips it). The NPU is refused:
-  /// its executor rolls back one token only, and a decision rewinds between
-  /// options.
+  /// decision (a release build skips it). The NPU is refused: its executor
+  /// rolls back one token only, so it cannot rewind between options, and a
+  /// session per option has not been measured there.
   @override
   Future<OptionScorer> openOptionScorer() async {
     if (isClosing) throw StateError('The model is closed.');
@@ -361,9 +361,10 @@ base class FfiInferenceModel extends InferenceModel {
       case PreferredBackend.npu:
         throw const DeciderUnsupportedException(
           'Option scoring does not run on the NPU: its executor rolls back one '
-          'token only, and a decision rewinds between options. Load a bundle '
-          'built for the CPU or GPU with preferredBackend: PreferredBackend.cpu '
-          'or PreferredBackend.gpu to create a decider from it.',
+          'token only, so it cannot rewind between options, and a session per '
+          'option has not been measured there. Load a bundle built for the CPU '
+          'or GPU with preferredBackend: PreferredBackend.cpu or '
+          'PreferredBackend.gpu to create a decider from it.',
         );
       case null:
         throw const DeciderUnsupportedException(
@@ -1905,10 +1906,21 @@ final class _LiteRtLmOptionScorer extends OptionScorer {
       if (_closed) throw ScoringStoppedError('The option scorer is closed.');
       rethrow;
     } on UnsupportedError catch (e, st) {
-      // A rewind on a model with linear attention state: a decision that
-      // rewinds between options cannot be scored on it.
+      // A rewind on a model with linear attention state: litertlm_dart's
+      // message names the parameter its caller can set, an app has none and
+      // needs another file.
+      final rewindRefused =
+          !_sessionPerTarget && engineNoRewindReason(engine) != null;
       Error.throwWithStackTrace(
-        DeciderUnsupportedException(e.message ?? '$e'),
+        DeciderUnsupportedException(
+          rewindRefused
+              ? 'The decision in this model file is scored with a rewind '
+                    'between options, and the model keeps linear attention '
+                    'state, which a rewind does not restore. Re-export the '
+                    'decision with LiteTune, which writes method fresh_engine '
+                    'for this model family (LFM2, Qwen 3.5).'
+              : e.message ?? '$e',
+        ),
         st,
       );
     }

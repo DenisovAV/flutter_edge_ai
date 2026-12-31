@@ -198,7 +198,8 @@ final class ScoringRun {
   /// Unmodifiable.
   final List<List<double>> tokenScores;
 
-  /// Time spent on the prompt's prefill.
+  /// Time spent on the prompt's prefill; with a session per target, on all
+  /// of them.
   final Duration prefillTime;
 
   /// Time spent scoring the targets.

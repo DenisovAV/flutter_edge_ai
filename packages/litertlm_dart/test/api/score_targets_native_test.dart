@@ -81,6 +81,14 @@ void main() {
                         as Map<String, Object?>)['rows']!
                     as List)
                 .cast<Map<String, Object?>>();
+      expect(rows, isNotEmpty, reason: '$rowsPath holds no row');
+      if (expected != null) {
+        expect(
+          expected.length,
+          greaterThanOrEqualTo(rows.length),
+          reason: '$expectedPath holds fewer rows than are scored',
+        );
+      }
       final e = await engine();
       final rendered = <String>[];
       final scored = <List<double>>[];
@@ -127,14 +135,13 @@ void main() {
           expect(run, alone, reason: 'row $i: in one run vs alone');
           expect(reversed, alone, reason: 'row $i: reversed vs alone');
           scored.add(run);
-          final want = expected == null || i >= expected.length
-              ? null
-              : expected[i];
+          final want = expected?[i];
           if (want != null) {
             expect(prompt, want['rendered'], reason: 'row $i: rendering');
             final scores = (want['scores']! as List)
                 .map((t) => ((t as List).single as num).toDouble())
                 .toList();
+            expect(scores, hasLength(run.length), reason: 'row $i: targets');
             for (var k = 0; k < run.length; k++) {
               largest = math.max(largest, (run[k] - scores[k]).abs());
             }

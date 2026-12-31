@@ -607,7 +607,8 @@ classifier of your own (a `RouteRule` cannot: rules are synchronous):
 final class NoulRouteClassifier extends RouteClassifier {
   const NoulRouteClassifier(this.decider, {required this.threshold});
 
-  final Decider decider; // from a model trained on a Noul question
+  /// From a model trained on a Noul question; the app keeps it open.
+  final Decider decider;
   final double threshold;
 
   @override
@@ -622,11 +623,18 @@ final class NoulRouteClassifier extends RouteClassifier {
     if (text == null || text.trim().isEmpty) {
       return const RouteVerdict.abstain('noText');
     }
-    final answer = await decider.choose(
-      DeciderInput(EmbeddingInput.text(text)),
-    );
-    final yes = answer.noul!; // null when the decider is not a Noul one
-    return RouteVerdict.label(yes >= threshold ? 'yes' : 'no');
+    final token = CancelToken();
+    final detach = cancel?.onCancel(() => token.cancel('Genkit cancelled'));
+    try {
+      final answer = await decider.choose(
+        DeciderInput(EmbeddingInput.text(text)),
+        cancelToken: token,
+      );
+      final yes = answer.noul!; // null when the decider is not a Noul one
+      return RouteVerdict.label(yes >= threshold ? 'yes' : 'no');
+    } finally {
+      detach?.call();
+    }
   }
 }
 ```

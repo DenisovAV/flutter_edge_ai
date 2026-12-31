@@ -48,8 +48,8 @@ void _printSink(String message, {bool verbose = false}) {
 /// [currentRuntimeLogLevel], unless replaced.
 RuntimeLogSink runtimeLogSink = _printSink;
 
-/// Logs [message] through [runtimeLogSink], in debug builds only: the
-/// constant check lets a release build drop the call and its message.
+/// Logs [message] through [runtimeLogSink], in debug builds only. The
+/// caller builds [message] in every build, so keep it cheap.
 void runtimeLog(String message, {bool verbose = false}) {
   if (!_isDebugBuild) return;
   runtimeLogSink(message, verbose: verbose);

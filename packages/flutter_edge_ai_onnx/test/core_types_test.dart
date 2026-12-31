@@ -31,6 +31,19 @@ void main() {
     );
   });
 
+  test("a turn's metrics keep their fields", () {
+    final metrics = const RuntimeTurnMetrics(
+      inputTokens: 1,
+      outputTokens: 2,
+      timeToFirstToken: Duration(milliseconds: 3),
+      tokensPerSecond: 4,
+    ).core;
+    expect(metrics.inputTokens, 1);
+    expect(metrics.outputTokens, 2);
+    expect(metrics.timeToFirstToken, const Duration(milliseconds: 3));
+    expect(metrics.tokensPerSecond, 4);
+  });
+
   test("a refused prompt fails generate() with core's exception", () async {
     final client = GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
     addTearDown(client.shutdown);

@@ -97,7 +97,7 @@ class OrtRunResult {
 ///
 /// A pure function — no FFI, no session — so it's unit-testable directly
 /// (design D-T4's "zero dlopen" bar) without a fake [OrtClient] at all;
-/// `OrtFfiClient.load` is the only production caller.
+/// the native `OrtFfiClient` and the web client call it.
 int pickOnnxOutputIndex(List<String> outputNames) {
   final sentenceIdx = outputNames.indexOf('sentence_embedding');
   if (sentenceIdx != -1) return sentenceIdx;

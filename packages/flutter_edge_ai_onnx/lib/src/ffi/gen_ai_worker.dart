@@ -244,9 +244,8 @@ Future<void> serveGenAiWorker(WorkerInit init, GenAiWorkerEngine engine) async {
     // A model on a GPU is run once before it is reported loaded, so one its
     // driver or shaders cannot run fails the load (and the engine's backend
     // fallback takes it), as a LiteRT-LM engine compiles its GPU programs at
-    // create. A CPU load is not probed: the probe catches nothing there and
-    // would cost every load seconds, the CPU fallback after a failed GPU
-    // attempt included.
+    // create. A CPU export on the CPU is not probed: the probe catches nothing
+    // there and would cost every load seconds.
     try {
       await engine.checkPrompt();
     } catch (e) {

@@ -21,8 +21,9 @@ import os
 import re
 import sys
 
-DIRECTIVE = re.compile(r"\b(import|export|part(?:\s+of)?)\b(.*?);", re.S)
-URI = re.compile(r"""(['"])([^'"]+)\1""")
+# The keyword with a string right after it: a variable may be called "part".
+DIRECTIVE = re.compile(r"\b(import|export|part(?:\s+of)?)\s*(\0[^;]*);")
+STRING = re.compile(r"\0(\d+)\0")
 FORBIDDEN = re.compile(r"^(dart:ui|package:flutter|package:path_provider)")
 # The packages a runtime side may import, each free of Flutter. A new one is
 # added here after its own dependencies were read: a Flutter plugin under
@@ -30,21 +31,58 @@ FORBIDDEN = re.compile(r"^(dart:ui|package:flutter|package:path_provider)")
 ALLOWED = {
     "code_assets", "crypto", "ffi", "hooks", "meta", "mutex", "yaml",
 }
-COMMENT_OR_STRING = re.compile(
-    r"""(?P<string>'[^'\n]*'|"[^"\n]*")|/\*.*?\*/|//[^\n]*""", re.S
+TOKEN = re.compile(
+    r"""(?P<string>r?\'\'\'.*?\'\'\'|r?\"\"\".*?\"\"\"|r'[^'\n]*'|r"[^"\n]*"
+    |'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*")|//[^\n]*|(?P<block>/\*)""",
+    re.S | re.X,
 )
 
 
-def strip_comments(text):
-    # One pass from the left: a "/*" inside a line comment opens nothing, and
-    # a "//" inside a string is no comment.
-    return COMMENT_OR_STRING.sub(lambda m: m.group("string") or "", text)
+def directive_uris(text):
+    """Every string of every import, export and part directive.
+
+    One pass from the left takes the comments out, nested ones too, and the
+    strings aside, so neither a word nor a ";" inside them reads as code.
+    """
+    code, strings, at = [], [], 0
+    while token := TOKEN.search(text, at):
+        code.append(text[at:token.start()])
+        at = token.end()
+        if token.group("string"):
+            code.append(f"\0{len(strings)}\0")
+            strings.append(token.group("string").lstrip("r").strip("'\""))
+        elif token.group("block"):
+            depth = 1
+            while depth and (edge := re.compile(r"/\*|\*/").search(text, at)):
+                depth += 1 if edge.group() == "/*" else -1
+                at = edge.end()
+            code.append(" ")
+    code.append(text[at:])
+    for directive in DIRECTIVE.finditer("".join(code)):
+        for string in STRING.finditer(directive.group(2)):
+            yield strings[int(string.group(1))]
+
+
+# Read on every run: a parser that misses one of these passes nothing.
+HIDDEN = [
+    "import 'x';",
+    'export\n  "x";',
+    "import 'a.dart' if (dart.library.io) 'x';",
+    "import /* a /* b */ ; */ 'x';",
+    "@Deprecated('no longer part of it')\nimport 'x';",
+    "// it's /* no comment\nimport 'x';",
+    "import r'''x''';",
+]
 
 
 def main(argv):
     if len(argv) < 4:
         print(__doc__)
         return 2
+    missed = [text for text in HIDDEN if "x" not in directive_uris(text)]
+    if missed:
+        print(f"::error::runtime gate: the parser misses {missed}")
+        return 1
     lib, package, runtime_dirs = argv[1], argv[2], argv[3:]
     src = os.path.join(lib, "src")
     if not os.path.isdir(lib):
@@ -65,27 +103,29 @@ def main(argv):
             if not on_runtime_side(path):
                 continue
             files += 1
-            text = strip_comments(open(path, encoding="utf-8").read())
-            for directive in DIRECTIVE.finditer(text):
-                for match in URI.finditer(directive.group(2)):
-                    uri = match.group(2)
-                    rel = os.path.relpath(path, lib)
-                    target = None
-                    if uri.startswith(f"package:{package}/"):
-                        target = os.path.join(lib, uri[len(f"package:{package}/"):])
-                    elif FORBIDDEN.match(uri):
-                        violations.append(f"{rel}: {uri} (Flutter or core)")
-                        continue
-                    elif uri.startswith("package:"):
-                        if uri[len("package:"):].split("/")[0] not in ALLOWED:
-                            violations.append(f"{rel}: {uri} is not in ALLOWED")
-                        continue
-                    elif ":" not in uri:
-                        target = os.path.normpath(os.path.join(os.path.dirname(path), uri))
-                    if target is not None and not on_runtime_side(target):
-                        violations.append(
-                            f"{rel}: {uri} is outside the runtime side"
-                        )
+            text = open(path, encoding="utf-8").read()
+            for uri in directive_uris(text):
+                rel = os.path.relpath(path, lib)
+                target = None
+                scheme = uri.split(":")[0] if ":" in uri else None
+                if "\\" in uri or scheme not in (None, "dart", "package"):
+                    violations.append(f"{rel}: {uri} is not a plain URI")
+                    continue
+                if uri.startswith(f"package:{package}/"):
+                    target = os.path.join(lib, uri[len(f"package:{package}/"):])
+                elif FORBIDDEN.match(uri):
+                    violations.append(f"{rel}: {uri} (Flutter or core)")
+                    continue
+                elif uri.startswith("package:"):
+                    if uri[len("package:"):].split("/")[0] not in ALLOWED:
+                        violations.append(f"{rel}: {uri} is not in ALLOWED")
+                    continue
+                elif ":" not in uri:
+                    target = os.path.normpath(os.path.join(os.path.dirname(path), uri))
+                if target is not None and not on_runtime_side(target):
+                    violations.append(
+                        f"{rel}: {uri} is outside the runtime side"
+                    )
     for v in violations:
         print(f"[runtime] {v}")
     print(f"runtime gate: {files} runtime file(s), {len(violations)} violation(s)")

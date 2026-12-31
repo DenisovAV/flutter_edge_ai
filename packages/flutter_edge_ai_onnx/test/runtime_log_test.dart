@@ -16,4 +16,27 @@ void main() {
     );
     expect(printed, ['load failed: x', '#0 a', '#1 b']);
   });
+
+  test('the default sink keeps to its level', () {
+    final level = runtimeLogLevel;
+    addTearDown(() => runtimeLogLevel = level);
+    List<String> printedAt(RuntimeLogLevel level) {
+      runtimeLogLevel = level;
+      final printed = <String>[];
+      runZoned(
+        () {
+          runtimeLog('info');
+          runtimeLog('verbose', verbose: true);
+        },
+        zoneSpecification: ZoneSpecification(
+          print: (_, _, _, line) => printed.add(line),
+        ),
+      );
+      return printed;
+    }
+
+    expect(printedAt(RuntimeLogLevel.none), isEmpty);
+    expect(printedAt(RuntimeLogLevel.info), ['info']);
+    expect(printedAt(RuntimeLogLevel.verbose), ['info', 'verbose']);
+  });
 }

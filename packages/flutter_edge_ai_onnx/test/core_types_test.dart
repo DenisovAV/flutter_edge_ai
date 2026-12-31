@@ -74,6 +74,24 @@ void main() {
     expect(printed, ['here']);
   });
 
+  test("a verbose line keeps its level on the way to core's log", () {
+    final print = debugPrint;
+    final level = edgeAiLogLevel;
+    addTearDown(() {
+      debugPrint = print;
+      edgeAiLogLevel = level;
+    });
+    final printed = <String?>[];
+    debugPrint = (message, {wrapWidth}) => printed.add(message);
+    GenAiFfiClient(workerEntry: fakeGenAiWorkerEntry);
+    edgeAiLogLevel = EdgeAiLogLevel.info;
+    runtimeLog('a prompt', verbose: true);
+    expect(printed, isEmpty);
+    edgeAiLogLevel = EdgeAiLogLevel.verbose;
+    runtimeLog('a prompt', verbose: true);
+    expect(printed, ['a prompt']);
+  });
+
   test("a client's worker logs at core's level", () async {
     final level = edgeAiLogLevel;
     addTearDown(() => edgeAiLogLevel = level);

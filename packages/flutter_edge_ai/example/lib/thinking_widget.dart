@@ -217,12 +217,26 @@ class _ThinkingText extends StatelessWidget {
     final text = theme.textTheme.bodySmall?.copyWith(
       color: theme.colorScheme.onSurfaceVariant,
     );
+    final heading = text?.copyWith(fontWeight: FontWeight.bold);
     return MarkdownBody(
       data: content,
       styleSheet: MarkdownStyleSheet(
         p: text,
         listBullet: text,
+        tableBody: text,
+        // The default headings are larger than the reply itself.
+        h1: heading,
+        h2: heading,
+        h3: heading,
+        h4: heading,
+        h5: heading,
+        h6: heading,
         code: text?.copyWith(fontFamily: 'monospace'),
+        // The default is light blue, unreadable on the dark theme.
+        blockquoteDecoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(4.0),
+        ),
       ),
     );
   }

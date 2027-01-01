@@ -4,7 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  const content = 'Plan:\n\n- **add** the minutes\n- use `a + b`';
+  const content = '# Plan\n\n- **add** the minutes\n- use `a + b`\n\n> a quote';
 
   final blocks = <String, Widget>{
     'the finished block': const ThinkingWidget(
@@ -44,6 +44,15 @@ void main() {
       expect(styles['add']?.fontWeight, FontWeight.bold);
       expect(styles['a + b']?.fontFamily, 'monospace');
       expect(styles[' the minutes']?.fontFamily, isNot('monospace'));
+      expect(styles['Plan']?.fontSize, styles[' the minutes']?.fontSize);
+
+      final lightBlue = Colors.blue.shade100;
+      final backgrounds = tester
+          .widgetList<DecoratedBox>(find.byType(DecoratedBox))
+          .map((box) => box.decoration)
+          .whereType<BoxDecoration>()
+          .map((decoration) => decoration.color?.toARGB32());
+      expect(backgrounds, isNot(contains(lightBlue.toARGB32())));
     });
   }
 }

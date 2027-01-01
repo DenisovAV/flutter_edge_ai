@@ -12,7 +12,7 @@
 
 import 'package:flutter_edge_ai/engine.dart';
 
-import '../embedding/ort_client.dart';
+import '../runtime/ort_client.dart';
 import '../embedding/ort_token_graph.dart';
 
 /// What the web `OnnxEmbeddingBackend.describe` hands core.

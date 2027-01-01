@@ -18,7 +18,7 @@ import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
 // ignore: implementation_imports — drives onnx's ORT-GenAI FFI client directly
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 // ignore: implementation_imports — reads the engine's platform default cap
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
 // ignore: implementation_imports — builds the model over the client directly

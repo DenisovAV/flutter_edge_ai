@@ -11,7 +11,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 
-import 'ffi/gen_ai_client.dart';
+import 'core_types.dart';
+import 'ffi/gen_ai_client.dart' as runtime show GenAiFfiClient;
+import 'gen_ai_client.dart';
 import 'onnx_media.dart';
 import 'onnx_sampling.dart';
 import 'onnx_session.dart';
@@ -100,12 +102,12 @@ base class OnnxInferenceModel extends InferenceModel {
   /// section declares, else the decoder's (ORT-GenAI 0.20.0 sets the
   /// providers of the decoder only); null for a model loaded without images.
   @override
-  PreferredBackend? get activeVisionBackend => _media.visionBackend;
+  PreferredBackend? get activeVisionBackend => _media.visionBackend?.core;
 
   /// The backend the audio encoder runs on, as [activeVisionBackend]; null
   /// for a model loaded without audio.
   @override
-  PreferredBackend? get activeAudioBackend => _media.audioBackend;
+  PreferredBackend? get activeAudioBackend => _media.audioBackend?.core;
 
   OnnxMedia _sessionMedia(bool? image, bool? audio) =>
       onnxSessionMedia(_media, image: image, audio: audio);
@@ -255,7 +257,7 @@ base class OnnxInferenceModel extends InferenceModel {
   /// ORT-GenAI's `repetition_penalty` search option, set when a session's
   /// generator is created. Only [GenAiFfiClient] is known to apply it.
   @override
-  bool get supportsRepetitionPenalty => client is GenAiFfiClient;
+  bool get supportsRepetitionPenalty => client is runtime.GenAiFfiClient;
 
   /// The whole dialect, through ORT-GenAI's guidance (llguidance, a
   /// `json_schema` on each open session's own generator), on a
@@ -380,7 +382,7 @@ base class OnnxInferenceModel extends InferenceModel {
     }
     // Decided before the live session is closed: a client that cannot load
     // adapters must not cost it.
-    if (loraPath != null && client is! GenAiFfiClient) {
+    if (loraPath != null && client is! runtime.GenAiFfiClient) {
       throw UnsupportedError(
         '${client.runtimeType} cannot load a LoRA adapter: only '
         'GenAiFfiClient loads ORT-GenAI adapters (loraPath=$loraPath).',

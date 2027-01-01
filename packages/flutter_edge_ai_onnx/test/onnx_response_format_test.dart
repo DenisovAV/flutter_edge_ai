@@ -11,11 +11,12 @@ import 'dart:ffi' show Abi;
 import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart'
     show AfterTurn, afterTurn;
 import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_session.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes/fake_gen_ai_client.dart';
@@ -584,24 +585,36 @@ void main() {
       'an unguided cap; kept closed after a stop, a guided cap and a full '
       'window; rewound when refused, failed or closed', () {
     for (final guided in [false, true]) {
-      expect(afterTurn(TurnEnd.endOfSequence, guided: guided), AfterTurn.keep);
-      expect(afterTurn(TurnEnd.stopped, guided: guided), AfterTurn.keepStopped);
       expect(
-        afterTurn(TurnEnd.contextLimit, guided: guided),
+        afterTurn(RuntimeTurnEnd.endOfSequence, guided: guided),
+        AfterTurn.keep,
+      );
+      expect(
+        afterTurn(RuntimeTurnEnd.stopped, guided: guided),
+        AfterTurn.keepStopped,
+      );
+      expect(
+        afterTurn(RuntimeTurnEnd.contextLimit, guided: guided),
         AfterTurn.keepCut,
         reason: 'a window filled during decode',
       );
       expect(
-        afterTurn(TurnEnd.contextLimit, guided: guided, refused: true),
+        afterTurn(RuntimeTurnEnd.contextLimit, guided: guided, refused: true),
         AfterTurn.rewind,
         reason: 'a refused prompt',
       );
-      for (final end in [TurnEnd.closed, null]) {
+      for (final end in [RuntimeTurnEnd.closed, null]) {
         expect(afterTurn(end, guided: guided), AfterTurn.rewind);
       }
     }
-    expect(afterTurn(TurnEnd.outputLimit, guided: false), AfterTurn.keep);
-    expect(afterTurn(TurnEnd.outputLimit, guided: true), AfterTurn.keepCut);
+    expect(
+      afterTurn(RuntimeTurnEnd.outputLimit, guided: false),
+      AfterTurn.keep,
+    );
+    expect(
+      afterTurn(RuntimeTurnEnd.outputLimit, guided: true),
+      AfterTurn.keepCut,
+    );
   });
 
   group('how a turn ends', () {

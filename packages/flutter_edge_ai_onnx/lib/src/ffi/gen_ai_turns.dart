@@ -4,11 +4,11 @@
 // the rebuild from text where a rewind fails — are tested without a native
 // library (`test/gen_ai_turns_test.dart`); `_FfiGenAiEngine` drives it with
 // ORT-GenAI. src-only, not barrel-exported.
-import 'package:flutter_edge_ai/engine.dart' show TurnEnd;
 
 import 'dart:typed_data';
 
-import '../onnx_media.dart';
+import '../runtime/onnx_media.dart';
+import '../runtime/runtime_types.dart';
 import 'gen_ai_worker.dart' show AfterTurn;
 
 /// The calls [SessionTurns] makes on one session's live generator.
@@ -28,18 +28,20 @@ abstract interface class GeneratorOps {
 
 /// How a turn that returned ended, from what the generator says:
 /// [stopped] when it stopped on a request; else, when the generator is done,
-/// [TurnEnd.contextLimit] if it holds the whole window and
-/// [TurnEnd.endOfSequence] if not; else [TurnEnd.outputLimit] (its cap came
+/// [RuntimeTurnEnd.contextLimit] if it holds the whole window and
+/// [RuntimeTurnEnd.endOfSequence] if not; else [RuntimeTurnEnd.outputLimit] (its cap came
 /// first).
-TurnEnd classifyTurnEnd({
+RuntimeTurnEnd classifyTurnEnd({
   required bool stopped,
   required bool done,
   required int length,
   required int contextWindow,
 }) {
-  if (stopped) return TurnEnd.stopped;
-  if (!done) return TurnEnd.outputLimit;
-  return length >= contextWindow ? TurnEnd.contextLimit : TurnEnd.endOfSequence;
+  if (stopped) return RuntimeTurnEnd.stopped;
+  if (!done) return RuntimeTurnEnd.outputLimit;
+  return length >= contextWindow
+      ? RuntimeTurnEnd.contextLimit
+      : RuntimeTurnEnd.endOfSequence;
 }
 
 /// Renders chat messages through the model's template, with the generation

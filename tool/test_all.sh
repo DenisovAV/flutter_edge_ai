@@ -133,6 +133,21 @@ else
   fail=1
 fi
 
+# The runtime sides next (seconds): no Flutter and no core below them.
+echo "::group::check_litertlm_runtime_gate"
+python3 tool/check_litertlm_runtime_gate.py packages/litertlm_dart/lib \
+  litertlm_dart ffi bundle runtime hook embedder api web &&
+  python3 tool/check_litertlm_runtime_gate.py packages/flutter_edge_ai_onnx/lib \
+    flutter_edge_ai_onnx ffi runtime hook
+runtime_gate_rc=$?
+echo "::endgroup::"
+if [[ $runtime_gate_rc -eq 0 ]]; then
+  summary="${summary}  ok  tool/check_litertlm_runtime_gate.py"$'\n'
+else
+  summary="${summary}  FAILED  tool/check_litertlm_runtime_gate.py"$'\n'
+  fail=1
+fi
+
 # The web import graph next (seconds): no file a web build can reach may
 # import dart:io, dart:ffi or dart:isolate. The web compilers accept those
 # imports, so without this a leak surfaces only at runtime.

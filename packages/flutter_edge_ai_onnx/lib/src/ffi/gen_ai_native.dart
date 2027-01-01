@@ -8,8 +8,8 @@ import 'dart:ffi' as ffi;
 import 'dart:io';
 
 import 'package:ffi/ffi.dart' as pkg_ffi;
-import 'package:flutter_edge_ai/engine.dart' show edgeAiLog;
 
+import '../runtime/runtime_log.dart';
 import 'ort_genai_bindings.g.dart';
 import 'ort_telemetry.dart';
 
@@ -145,7 +145,7 @@ void _exportOrtLibPath(ffi.DynamicLibrary ortLib) {
     final ortPath = info.ref.dli_fname.toDartString();
     valuePtr = ortPath.toNativeUtf8();
     setenv(namePtr, valuePtr, 1); // overwrite
-    edgeAiLog('[OnnxGenAi] ORT_LIB_PATH=$ortPath');
+    runtimeLog('[OnnxGenAi] ORT_LIB_PATH=$ortPath');
   } catch (_) {
     // Best-effort: if the env override can't be set, GenAI still tries its
     // bare-name + self-directory paths (works for the flat host-test layout).

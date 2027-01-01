@@ -21,7 +21,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_engine.dart';
 import 'package:flutter_test/flutter_test.dart';
 

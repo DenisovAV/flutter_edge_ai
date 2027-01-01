@@ -71,6 +71,11 @@ jobs:
       - name: litertlm_dart is Flutter-free
         run: python3 tool/check_litertlm_runtime_gate.py packages/litertlm_dart/lib litertlm_dart ffi bundle runtime hook embedder api web
 
+      # The same boundary inside flutter_edge_ai_onnx: its ORT-GenAI and ONNX
+      # Runtime side imports neither Flutter nor core.
+      - name: flutter_edge_ai_onnx's runtime side is Flutter-free
+        run: python3 tool/check_litertlm_runtime_gate.py packages/flutter_edge_ai_onnx/lib flutter_edge_ai_onnx ffi runtime hook
+
       # The web compilers do not reject a native import that leaks into the web
       # graph (dart2js lists dart:io and dart:isolate, dart2wasm accepts all
       # three); it compiles and fails at runtime. This walks the import graph

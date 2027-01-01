@@ -5,7 +5,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_onnx/src/embedding/ort_client.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/ort_client.dart';
 
 typedef RunResult =
     OrtRunResult Function(List<int> ids, List<int>? mask, List<int>? typeIds);

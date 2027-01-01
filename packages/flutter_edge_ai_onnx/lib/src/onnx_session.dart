@@ -9,7 +9,8 @@ import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:flutter_edge_ai/engine.dart';
 
 import 'chat_messages.dart';
-import 'ffi/gen_ai_client.dart';
+import 'ffi/gen_ai_client.dart' as runtime show GenAiFfiClient;
+import 'gen_ai_client.dart';
 import 'onnx_media.dart';
 import 'onnx_sampling.dart';
 
@@ -231,13 +232,13 @@ base class OnnxSession extends InferenceModelSession {
     final staged = List.of(_stagedMessages);
     _stagedMessages.clear();
     final startFresh = _isFirstTurn || _forceResetOnNextTurn;
-    final replay = startFresh && client is GenAiFfiClient
+    final replay = startFresh && client is runtime.GenAiFfiClient
         ? splitOnnxReplay(staged)
         : null;
     if (replay == null &&
         _stagedToolCall &&
         startFresh &&
-        client is GenAiFfiClient) {
+        client is runtime.GenAiFfiClient) {
       print(onnxFlatReplayNotice()); // ignore: avoid_print
     }
     _stagedToolCall = false;
@@ -253,7 +254,7 @@ base class OnnxSession extends InferenceModelSession {
       // context once, on the turn that starts the session there, which is
       // not this turn's flag alone when an earlier first turn never reached
       // it (see [unsent] below).
-      systemInstruction: startFresh || client is GenAiFfiClient
+      systemInstruction: startFresh || client is runtime.GenAiFfiClient
           ? systemInstruction
           : null,
       isFirstTurn: startFresh,

@@ -10,8 +10,8 @@
 
 import 'package:flutter_edge_ai/engine.dart';
 
-import 'ort_client.dart';
-import 'ort_ffi_client.dart';
+import '../ffi/ort_ffi_client.dart';
+import '../runtime/ort_client.dart';
 import 'ort_token_graph.dart';
 
 /// What an [OnnxEmbeddingPass] runs: the `.onnx`/`.ort` model, its tokenizer

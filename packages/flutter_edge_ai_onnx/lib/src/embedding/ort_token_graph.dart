@@ -12,7 +12,7 @@
 import 'package:flutter_edge_ai/engine.dart'
     show EmbeddingOutputContract, ForwardResult, TokenPassGraph, TokenizedInput;
 
-import 'ort_client.dart';
+import '../runtime/ort_client.dart';
 
 /// Describes the graph [client] opened from [modelPath], as [spec] reported
 /// it: the output dimension (probed with a one-token run when the graph does

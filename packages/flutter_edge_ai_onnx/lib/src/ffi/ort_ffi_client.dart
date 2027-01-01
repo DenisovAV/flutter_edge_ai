@@ -22,9 +22,9 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart' as pkg_ffi;
 
-import '../ffi/onnxruntime_bindings.g.dart';
-import '../ffi/ort_telemetry.dart';
-import 'ort_client.dart';
+import 'onnxruntime_bindings.g.dart';
+import '../runtime/ort_client.dart';
+import 'ort_telemetry.dart';
 
 /// Env var override for host tests: point directly at a locally-downloaded
 /// `libonnxruntime` build without going through Native Assets / the

@@ -3,8 +3,9 @@
 // attempts of a load and the backends left out, with why. Pure Dart, no
 // `dart:io`, so the web-safe Hugging Face resolver reads the same table.
 
-import 'package:flutter/foundation.dart' show visibleForTesting;
-import 'package:flutter_edge_ai/engine.dart' show PreferredBackend;
+import 'package:meta/meta.dart' show visibleForTesting;
+
+import 'runtime_types.dart';
 
 /// The name ORT-GenAI's `OgaConfigAppendProvider` and ONNX Runtime know the
 /// WebGPU execution provider by.
@@ -63,15 +64,15 @@ String? onnxWebGpuOffReason(
 /// GPU), an unknown name, or none. `CPU` also covers providers ORT-GenAI gives
 /// no device type (VitisAI, QNN without its shared-memory allocator); this
 /// package appends none of those.
-PreferredBackend? onnxBackendOfDeviceType(String? deviceType) =>
+RuntimeBackend? onnxBackendOfDeviceType(String? deviceType) =>
     switch (deviceType) {
-      'CPU' => PreferredBackend.cpu,
+      'CPU' => RuntimeBackend.cpu,
       'WebGPU' ||
       'DirectML' ||
       'CUDA' ||
       'NvTensorRtRtx' ||
-      'AMDGPU' => PreferredBackend.gpu,
-      'RyzenAI' => PreferredBackend.npu,
+      'AMDGPU' => RuntimeBackend.gpu,
+      'RyzenAI' => RuntimeBackend.npu,
       _ => null,
     };
 
@@ -81,7 +82,7 @@ PreferredBackend? onnxBackendOfDeviceType(String? deviceType) =>
 /// npu; `cpu` → cpu. Null when it declares none (a CPU export) or one whose
 /// device is a provider option (`OpenVINO`) or that this table does not
 /// know. Provider names are matched without case.
-PreferredBackend? onnxDeclaredBackend(Object? config) {
+RuntimeBackend? onnxDeclaredBackend(Object? config) {
   Object? at(Object? map, String key) => map is Map ? map[key] : null;
   final providers = at(
     at(at(at(config, 'model'), 'decoder'), 'session_options'),
@@ -96,7 +97,7 @@ PreferredBackend? onnxDeclaredBackend(Object? config) {
 /// The backend of the `provider_options` entry named [provider], matched
 /// without case; null for one whose device is a provider option or that this
 /// table does not know.
-PreferredBackend? _backendOfProvider(String provider) {
+RuntimeBackend? _backendOfProvider(String provider) {
   final name = provider.toLowerCase();
   return switch (name) {
     'webgpu' ||
@@ -104,9 +105,9 @@ PreferredBackend? _backendOfProvider(String provider) {
     'dml' ||
     'rocm' ||
     'migraphx' ||
-    'nvtensorrtrtx' => PreferredBackend.gpu,
-    'qnn' || 'vitisai' || 'ryzenai' => PreferredBackend.npu,
-    'cpu' => PreferredBackend.cpu,
+    'nvtensorrtrtx' => RuntimeBackend.gpu,
+    'qnn' || 'vitisai' || 'ryzenai' => RuntimeBackend.npu,
+    'cpu' => RuntimeBackend.cpu,
     _ => null,
   };
 }
@@ -167,15 +168,15 @@ String? _firstProvider(Map<Object?, Object?> options) {
 /// one without takes the decoder's (`multi_modal.cpp`). Null when the
 /// model loads no such session, or the section names a provider this table
 /// does not know.
-PreferredBackend? onnxSectionBackend(
+RuntimeBackend? onnxSectionBackend(
   Object? config,
   String section,
-  PreferredBackend? decoder,
+  RuntimeBackend? decoder,
 ) => switch (_placement(config, section)) {
   null => null,
   (decoders: true, options: _) => decoder,
   (decoders: false, :final options) => switch (_firstProvider(options)) {
-    null => PreferredBackend.cpu,
+    null => RuntimeBackend.cpu,
     final provider => _backendOfProvider(provider),
   },
 };
@@ -191,8 +192,8 @@ String? onnxEncoderBackendRefusal(
   Object? config,
   String section, {
   required String option,
-  required PreferredBackend requested,
-  required PreferredBackend? decoder,
+  required RuntimeBackend requested,
+  required RuntimeBackend? decoder,
 }) {
   final placement = _placement(config, section);
   if (placement == null) return null;
@@ -205,7 +206,7 @@ String? onnxEncoderBackendRefusal(
   } else {
     final provider = _firstProvider(placement.options);
     final declared = provider == null
-        ? PreferredBackend.cpu
+        ? RuntimeBackend.cpu
         : _backendOfProvider(provider);
     if (declared == requested) return null;
     runs =
@@ -232,7 +233,7 @@ String? onnxCpuOffReason(Object? config) {
     final provider = _firstProvider(placement.options);
     if (provider == null) continue;
     final backend = _backendOfProvider(provider);
-    if (backend == PreferredBackend.cpu) continue;
+    if (backend == RuntimeBackend.cpu) continue;
     final which = backend == null
         ? 'the $provider execution provider, which this package does not '
               'place on a backend'
@@ -251,7 +252,7 @@ String? onnxCpuOffReason(Object? config) {
 final class OnnxLoadAttempt {
   const OnnxLoadAttempt(this.backend, this.providers);
 
-  final PreferredBackend backend;
+  final RuntimeBackend backend;
   final List<String> providers;
 
   @override
@@ -266,9 +267,9 @@ final class OnnxLoadPlan {
 
   /// Every backend of the load, in order: those [attempts] load on and those
   /// [skipped].
-  final List<PreferredBackend> backends;
+  final List<RuntimeBackend> backends;
   final List<OnnxLoadAttempt> attempts;
-  final Map<PreferredBackend, String> skipped;
+  final Map<RuntimeBackend, String> skipped;
 }
 
 /// The load plan for [requested] on [platform], in LiteRT-LM's order
@@ -299,10 +300,10 @@ final class OnnxLoadPlan {
 /// leaves the GPU out (the speech-to-text backend: a Whisper encoder that
 /// keeps the CPU).
 OnnxLoadPlan planOnnxLoad(
-  PreferredBackend? requested, {
+  RuntimeBackend? requested, {
   required String platform,
   required bool fallback,
-  PreferredBackend? declared,
+  RuntimeBackend? declared,
   String? androidGpuFamily,
   Set<String>? measuredAndroid,
   String? cpuOff,
@@ -315,49 +316,45 @@ OnnxLoadPlan planOnnxLoad(
   );
   final gpuHere = hostGpuOff == null;
   final order = switch (requested) {
-    PreferredBackend.npu => [
-      PreferredBackend.npu,
-      PreferredBackend.gpu,
-      PreferredBackend.cpu,
+    RuntimeBackend.npu => [
+      RuntimeBackend.npu,
+      RuntimeBackend.gpu,
+      RuntimeBackend.cpu,
     ],
-    PreferredBackend.gpu => [PreferredBackend.gpu, PreferredBackend.cpu],
-    PreferredBackend.cpu => [PreferredBackend.cpu],
+    RuntimeBackend.gpu => [RuntimeBackend.gpu, RuntimeBackend.cpu],
+    RuntimeBackend.cpu => [RuntimeBackend.cpu],
     // Unset asked for nothing, so nothing is skipped with a notice: a
     // backend this host cannot run (npu anywhere, gpu where WebGPU does
     // not run) is left out, as LiteRT-LM says "requested, but" only for an
     // explicit request.
     null => [
-      for (final backend in {
-        ?declared,
-        PreferredBackend.gpu,
-        PreferredBackend.cpu,
-      })
-        if (backend == PreferredBackend.cpu ||
-            (backend == PreferredBackend.gpu && gpuHere && gpuOff == null))
+      for (final backend in {?declared, RuntimeBackend.gpu, RuntimeBackend.cpu})
+        if (backend == RuntimeBackend.cpu ||
+            (backend == RuntimeBackend.gpu && gpuHere && gpuOff == null))
           backend,
     ],
   };
   final attempts = <OnnxLoadAttempt>[];
-  final skipped = <PreferredBackend, String>{};
+  final skipped = <RuntimeBackend, String>{};
   final backends = fallback ? order : order.take(1).toList();
   for (final backend in backends) {
     switch (backend) {
-      case PreferredBackend.npu:
+      case RuntimeBackend.npu:
         skipped[backend] =
             'flutter_edge_ai_onnx bundles no NPU execution provider on '
             '$platform';
-      case PreferredBackend.gpu when !gpuHere:
+      case RuntimeBackend.gpu when !gpuHere:
         skipped[backend] = hostGpuOff;
-      case PreferredBackend.gpu when gpuOff != null:
+      case RuntimeBackend.gpu when gpuOff != null:
         skipped[backend] = gpuOff;
-      case PreferredBackend.gpu:
+      case RuntimeBackend.gpu:
         attempts.add(
-          const OnnxLoadAttempt(PreferredBackend.gpu, [onnxWebGpuProvider]),
+          const OnnxLoadAttempt(RuntimeBackend.gpu, [onnxWebGpuProvider]),
         );
-      case PreferredBackend.cpu when cpuOff != null:
+      case RuntimeBackend.cpu when cpuOff != null:
         skipped[backend] = cpuOff;
-      case PreferredBackend.cpu:
-        attempts.add(const OnnxLoadAttempt(PreferredBackend.cpu, []));
+      case RuntimeBackend.cpu:
+        attempts.add(const OnnxLoadAttempt(RuntimeBackend.cpu, []));
     }
   }
   return OnnxLoadPlan(backends, attempts, skipped);

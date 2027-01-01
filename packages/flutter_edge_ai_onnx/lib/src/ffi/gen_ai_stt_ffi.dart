@@ -10,7 +10,7 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart' as pkg_ffi;
 
-import '../stt/whisper_policy.dart';
+import '../runtime/whisper_policy.dart';
 import 'gen_ai_native.dart';
 import 'gen_ai_stt_worker.dart';
 import 'load_probe_steps.dart' show loadProbeClip;

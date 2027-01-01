@@ -12,10 +12,11 @@ import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_stt_ffi.dart'
     show whisperTextAt;
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_stt_worker.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/load_probe_steps.dart';
-import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/onnx_execution_providers.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_stt_backend.dart';
 import 'package:flutter_edge_ai_onnx/src/onnx_stt_debug.dart';
-import 'package:flutter_edge_ai_onnx/src/stt/whisper_policy.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/runtime_log.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/whisper_policy.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A main-side client with no worker: records each load and answers as told.
@@ -475,6 +476,16 @@ void main() {
       expect(log, isEmpty);
     });
 
+    test("the backend points the runtime's log at core's level", () async {
+      final level = edgeAiLogLevel;
+      addTearDown(() => edgeAiLogLevel = level);
+      // Unbound, as in an app whose first ONNX model is a recognizer.
+      runtimeLogLevelSource = null;
+      edgeAiLogLevel = EdgeAiLogLevel.none;
+      await _create(_folder());
+      expect(currentRuntimeLogLevel(), RuntimeLogLevel.none);
+    });
+
     test('a load no backend can fix ends the fallback at once', () async {
       // The worker's English-only refusal (an UnsupportedError) on a WebGPU
       // folder with fallback: one attempt, no next backend.
@@ -782,6 +793,17 @@ void main() {
       },
     );
 
+    test("the worker logs at the spawner's level", () async {
+      final source = runtimeLogLevelSource;
+      addTearDown(() => runtimeLogLevelSource = source);
+      runtimeLogLevelSource = () => RuntimeLogLevel.verbose;
+      final client = GenAiSttClient(workerEntry: _scriptedEntry);
+      addTearDown(client.shutdown);
+      await client.load('/m', providers: const [], probe: false);
+      final heard = await client.transcribe(Uint8List(0), 'logLevel');
+      expect(heard.text, 'verbose');
+    });
+
     test(
       'a worker that cannot start fails the load, and shutdown returns',
       () async {
@@ -904,6 +926,7 @@ final class _ScriptedEngine implements GenAiSttEngine {
     'value' => throw ArgumentError.value('xx', 'language', 'unknown'),
     'state' => throw StateError('bad'),
     'exit' => Isolate.exit(),
+    'logLevel' => runtimeLogLevel.name,
     _ =>
       'probe=$_probed providers=${init.providers} wav=${wav.length} '
           'prompt=$prompt',

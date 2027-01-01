@@ -10,8 +10,8 @@ import 'package:flutter_edge_ai/engine.dart'
     show ModelFileType, PreferredBackend;
 import 'package:flutter_edge_ai_onnx/flutter_edge_ai_onnx.dart'
     show OnnxHuggingFaceResolver;
-import 'package:flutter_edge_ai_onnx/src/android_gpu_family.dart';
-import 'package:flutter_edge_ai_onnx/src/onnx_execution_providers.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/android_gpu_family.dart';
+import 'package:flutter_edge_ai_onnx/src/runtime/onnx_execution_providers.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// A repo shipping a CPU variant (with external `.onnx_data`) and a CUDA

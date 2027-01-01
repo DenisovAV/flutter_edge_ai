@@ -19,7 +19,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_edge_ai/engine.dart';
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_worker.dart'
     show closedBeforeRunMessage;
 import 'package:flutter_edge_ai_onnx/src/onnx_inference_model.dart';

@@ -26,9 +26,9 @@ import 'package:flutter_edge_ai_embeddings/src/tokenizer_router.dart';
 // ignore: implementation_imports — drives the plain-ORT embedding arm directly
 import 'package:flutter_edge_ai_onnx/src/embedding/onnx_embedding_pass.dart';
 // ignore: implementation_imports — drives the plain-ORT embedding arm directly
-import 'package:flutter_edge_ai_onnx/src/embedding/ort_ffi_client.dart';
+import 'package:flutter_edge_ai_onnx/src/ffi/ort_ffi_client.dart';
 // ignore: implementation_imports — drives ORT-GenAI's FFI client directly
-import 'package:flutter_edge_ai_onnx/src/ffi/gen_ai_client.dart';
+import 'package:flutter_edge_ai_onnx/src/gen_ai_client.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:path_provider/path_provider.dart';

@@ -15,7 +15,7 @@ declared `ModelFileType`. `flutter_edge_ai_onnx` adds three of them from the
 - **`OnnxEmbeddingBackend`** — embeddings via **plain ONNX Runtime** (no
   generation).
 - **`OnnxSttBackend`** — speech-to-text for Whisper ORT-GenAI folders, on macOS
-  arm64 only so far: see
+  arm64, Linux x64 and Android arm64 so far: see
   [Speech-to-text](#speech-to-text--onnxsttbackend).
 
 On **native** platforms they are pure `dart:ffi` — no JVM, no gRPC — and each
@@ -471,8 +471,12 @@ final transcript = await recognizer.transcribe(pcm); // 16 kHz mono 16-bit PCM
 await recognizer.close();
 ```
 
-- **macOS arm64 only**, on the CPU and WebGPU: the one host it has been run on.
-  Every other platform, the web included, is refused with `UnsupportedError`.
+- **macOS arm64** (CPU and WebGPU), **Linux x64** and **Android arm64** (CPU):
+  the hosts it has been run on. Every other platform, the web included, is
+  refused with `UnsupportedError`. An int8 or int4 export can differ by a word
+  between CPUs: on a Snapdragon 712 each differed from Linux x64 on one of 20
+  clips, at a near-tie between two tokens, while fp32 gave the same 20
+  transcripts there, on Linux x64 and in Python on an Apple arm64 CPU.
 - **Beside `LiteRtSttBackend`** register both, in any order: this backend claims
   a Whisper model whose file is `genai_config.json`, and LiteRT takes the rest.
 - **The folder decides the backend.** LiteTune's CPU export runs on the CPU. Asking

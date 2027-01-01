@@ -13,9 +13,12 @@
 //             {row id: {"audio": "clips/<file>.wav", "text": <transcript>}}:
 //             what the same folder gives in Python onnxruntime-genai with
 //             litetune's decode; every row must come out equal
-// ONNX_STT_DIR names another root (an app run with the sandbox off).
+// ONNX_STT_DIR names another root (an app run with the sandbox off; Linux,
+// or on Android a folder the app can read such as
+// /data/local/tmp/flutter_gemma_test/onnx_stt, holding real folders, not
+// symbolic links, which the app is not allowed to follow there).
 // ONNX_STT_LANGUAGE (default en) is the references' language. A folder not
-// staged fails its test.
+// staged fails its test; Linux and Android run the CPU test only (--plain-name).
 //
 //   flutter test integration_test/onnx_stt_test.dart -d macos \
 //     --dart-define=ONNX_STT_LANGUAGE=sw

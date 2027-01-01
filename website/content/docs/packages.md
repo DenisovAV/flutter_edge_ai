@@ -79,7 +79,7 @@ is on the [Capabilities](/docs/capabilities) page.
 | A RAG location that syncs between one user's devices (experimental, native, over the LAN) | `flutter_edge_ai_rag` + `flutter_edge_ai_any` |
 | On-device agent skills the model runs itself (text / JS / native-intent / MCP) | `flutter_edge_ai_agent` |
 | Transcribe audio, synthesize speech, or run a voice loop on-device (STT + TTS + voice) | `flutter_edge_ai_speech` |
-| Transcribe with a Whisper ORT-GenAI folder (macOS arm64) | `flutter_edge_ai_onnx` (`OnnxSttBackend`, see [ONNX Runtime](/docs/onnx#speech-to-text--onnxsttbackend)) |
+| Transcribe with a Whisper ORT-GenAI folder (macOS arm64, Linux x64, Android arm64) | `flutter_edge_ai_onnx` (`OnnxSttBackend`, see [ONNX Runtime](/docs/onnx#speech-to-text--onnxsttbackend)) |
 | Measure what a model costs in memory the OS cannot reclaim (Android + iOS + macOS + Linux + Windows) | `flutter_edge_ai_diagnostics` |
 
 <Info>
@@ -116,8 +116,8 @@ can be registered on its own:
 - **`OnnxEmbeddingBackend`** — embeddings via plain ONNX Runtime
   (WordPiece/BERT-style and SentencePiece models) on native, onnxruntime-web
   on Web, priority 10 over `LiteRtEmbeddingBackend`'s catch-all priority 0.
-- **`OnnxSttBackend`** — speech-to-text for Whisper ORT-GenAI folders, macOS
-  arm64 only.
+- **`OnnxSttBackend`** — speech-to-text for Whisper ORT-GenAI folders, on macOS
+  arm64, Linux x64 and Android arm64.
 
 ```dart
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';

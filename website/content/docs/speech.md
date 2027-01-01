@@ -58,8 +58,8 @@ await FlutterEdgeAi.initialize(
 ```
 
 A Whisper exported as an ORT-GenAI folder runs through `OnnxSttBackend` of
-`flutter_edge_ai_onnx` instead, on macOS arm64 only so far, with the same
-recognizer API: see
+`flutter_edge_ai_onnx` instead, on macOS arm64, Linux x64 and Android arm64
+so far, with the same recognizer API: see
 [ONNX Runtime](/docs/onnx#speech-to-text--onnxsttbackend).
 
 ## Install a model + transcribe

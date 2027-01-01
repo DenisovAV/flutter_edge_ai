@@ -481,9 +481,9 @@ await recognizer.close();
   a Whisper model whose file is `genai_config.json`, and LiteRT takes the rest.
 - **The folder decides the backend.** LiteTune's CPU export runs on the CPU. Asking
   for the GPU there gives a warning and the CPU, or a failed load with
-  `backendFallback: false`. Its WebGPU export runs on the GPU and fails to load
-  when you ask for the CPU. A CPU folder whose encoder has no `session_options` is
-  tried on the GPU first, unless you ask for the CPU.
+  `backendFallback: false`. Its WebGPU export runs on the GPU, on macOS only, and
+  fails to load when you ask for the CPU. On macOS a CPU folder whose encoder has
+  no `session_options` is tried on the GPU first, unless you ask for the CPU.
 - **One clip at a time, up to 30 seconds**; a longer one is cut to its first 30
   seconds. A transcript stops at 128 tokens, prompt included, with a warning in
   the log. There is no live transcription (`recognizer.streaming` is null).

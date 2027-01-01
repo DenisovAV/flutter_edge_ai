@@ -24,6 +24,9 @@ window.cacheHas = async function(cacheName, url) {
 
 /**
  * Get blob URL from cached data
+ *
+ * flutter_edge_ai reads the Cache API itself and no longer calls this; it
+ * stays for the older releases that do.
  * @param {string} cacheName - Name of the cache
  * @param {string} url - URL to retrieve
  * @returns {Promise<string|null>} Blob URL or null if not found/error
@@ -38,14 +41,17 @@ window.cacheGetBlobUrl = async function(cacheName, url) {
       return null;
     }
 
-    // Get arrayBuffer to preserve exact binary data (not response.blob() which can modify data)
-    // This ensures TFLite/LiteRT models load correctly
-    const arrayBuffer = await response.arrayBuffer();
+    // The entry's own body, not a copy: in Chrome 159 a reference to the
+    // cache entry on disk. A copy into a new Blob needs the whole model in
+    // Chrome's blob memory, which right after a cold start is 500 MiB with no
+    // disk: a 523 MB model on a page holding ~2 MiB of other blobs was
+    // refused and failed to load.
+    const blob = await response.blob();
 
-    // Create blob exactly as it was created originally (matching direct blob creation)
-    const blob = new Blob([arrayBuffer], {
-      type: 'application/octet-stream'
-    });
+    // Read to its end, as the copy did: Chrome checks the entry's checksum
+    // only then, so a damaged entry is null here rather than a failed load.
+    const reader = blob.stream().getReader();
+    while (!(await reader.read()).done) {}
 
     // Create blob URL
     const blobUrl = URL.createObjectURL(blob);

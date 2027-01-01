@@ -483,7 +483,8 @@ await recognizer.close();
   for the GPU there gives a warning and the CPU, or a failed load with
   `backendFallback: false`. Its WebGPU export runs on the GPU, on macOS only, and
   fails to load when you ask for the CPU. On macOS a CPU folder whose encoder has
-  no `session_options` is tried on the GPU first, unless you ask for the CPU.
+  no `session_options` is tried on the GPU first when you ask for it, or when you
+  ask for nothing and its decoder names no provider either.
 - **One clip at a time, up to 30 seconds**; a longer one is cut to its first 30
   seconds. A transcript stops at 128 tokens, prompt included, with a warning in
   the log. There is no live transcription (`recognizer.streaming` is null).

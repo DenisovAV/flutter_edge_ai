@@ -758,8 +758,9 @@ every spec. Without it registered, LiteRT refuses such a folder by name.
   `backendFallback: false`), `cpu` on a WebGPU export is refused, and a folder
   whose encoder and decoder declare different providers is refused. An
   encoder with no `session_options` follows the decoder, so on macOS a CPU
-  folder whose encoder declares none is tried on WebGPU first when the backend
-  is unset or `gpu`, and the load probe decides. Linux and Android run CPU
+  folder whose encoder declares none is tried on WebGPU first for `gpu`, and
+  for an unset backend when its decoder names no provider either, and the load
+  probe decides. Linux and Android run CPU
   exports only: unset is the CPU, and so is `gpu`, with a warning (refused with
   `backendFallback: false`).
 - **Hosts**: macOS arm64 (CPU and WebGPU), where 40 Swahili clips gave the

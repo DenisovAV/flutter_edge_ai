@@ -757,9 +757,12 @@ every spec. Without it registered, LiteRT refuses such a folder by name.
   provider list, as litetune writes) runs the CPU (refused with
   `backendFallback: false`), `cpu` on a WebGPU export is refused, and a folder
   whose encoder and decoder declare different providers is refused. An
-  encoder with no `session_options` follows the decoder, so a CPU folder
-  whose encoder declares none is tried on WebGPU first when the backend is
-  unset or `gpu`, and the load probe decides.
+  encoder with no `session_options` follows the decoder, so on macOS a CPU
+  folder whose encoder declares none is tried on WebGPU first for `gpu`, and
+  for an unset backend when its decoder names no provider either, and the load
+  probe decides. Linux and Android run CPU
+  exports only: unset is the CPU, and so is `gpu`, with a warning (refused with
+  `backendFallback: false`).
 - **Hosts**: macOS arm64 (CPU and WebGPU), where 40 Swahili clips gave the
   transcripts of Python onnxruntime-genai with litetune's decode, token for
   token, for fp32, int8 and int4 exports on both; Linux x64 and Android arm64
@@ -770,9 +773,8 @@ every spec. Without it registered, LiteRT refuses such a folder by name.
   CPUs: on the Snapdragon 712 each differed from Linux x64 on one of the 20
   clips, at a near-tie between two tokens, while fp32 gave the same 20
   transcripts there, on Linux x64 and in Python on an Apple arm64 CPU. Every
-  other host is refused with
-  `UnsupportedError` until it has been run; the web always is
-  (onnxruntime-web has no ORT-GenAI).
+  other host is refused with `UnsupportedError` until it has been run; the web
+  always is (onnxruntime-web has no ORT-GenAI).
 - **Calls** run one at a time, in order. `close()` lets the running
   transcription finish and fails those still queued with `StateError`.
 

@@ -42,11 +42,13 @@ import 'stt/whisper_policy.dart';
 /// folder whose encoder declares the CPU (an empty provider list, as
 /// litetune writes) runs the CPU (with a warning; [backendFallback] false
 /// refuses it) and a CPU attempt on a WebGPU folder is refused. An encoder
-/// with no `session_options` follows the decoder, so a CPU folder whose
-/// encoder declares none is tried on WebGPU first when the backend is unset
-/// or `gpu`, and the load probe decides. Hosts: macOS arm64 (CPU and
-/// WebGPU), Linux x64 and Android arm64 (CPU), the hosts its runs have
-/// passed on; any other is refused naming that.
+/// with no `session_options` follows the decoder, so on macOS a CPU folder
+/// whose encoder declares none is tried on WebGPU first for `gpu`, and for an
+/// unset backend when its decoder names no provider either, and the load
+/// probe decides. Hosts: macOS arm64 (CPU and
+/// WebGPU), Linux x64 and Android arm64 (CPU only: unset runs the CPU, `gpu`
+/// too, with a warning, or is refused with [backendFallback] false), the
+/// hosts its runs have passed on; any other is refused naming that.
 /// The web has no ORT-GenAI: there `createModel` throws [UnsupportedError].
 class OnnxSttBackend implements SttBackendProvider {
   const OnnxSttBackend({this.backendFallback = true});

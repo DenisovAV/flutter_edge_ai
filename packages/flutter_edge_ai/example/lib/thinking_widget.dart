@@ -1,4 +1,5 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
 class ThinkingWidget extends StatelessWidget {
@@ -69,13 +70,7 @@ class ThinkingWidget extends StatelessWidget {
                 ),
                 borderRadius: BorderRadius.circular(4.0),
               ),
-              child: Text(
-                thinking.content,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontFamily: 'monospace',
-                ),
-              ),
+              child: _ThinkingText(thinking.content),
             ),
           ],
         ],
@@ -201,16 +196,33 @@ class _StreamingThinkingWidgetState extends State<StreamingThinkingWidget>
                 ),
                 borderRadius: BorderRadius.circular(4.0),
               ),
-              child: Text(
-                widget.content,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontFamily: 'monospace',
-                ),
-              ),
+              child: _ThinkingText(widget.content),
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// The thinking text, rendered as markdown like the chat replies.
+class _ThinkingText extends StatelessWidget {
+  const _ThinkingText(this.content);
+
+  final String content;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final text = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    return MarkdownBody(
+      data: content,
+      styleSheet: MarkdownStyleSheet(
+        p: text,
+        listBullet: text,
+        code: text?.copyWith(fontFamily: 'monospace'),
       ),
     );
   }

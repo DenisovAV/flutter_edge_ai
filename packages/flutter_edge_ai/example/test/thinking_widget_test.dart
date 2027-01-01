@@ -1,0 +1,49 @@
+import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_example/thinking_widget.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+
+void main() {
+  const content = 'Plan:\n\n- **add** the minutes\n- use `a + b`';
+
+  final blocks = <String, Widget>{
+    'the finished block': const ThinkingWidget(
+      thinking: ThinkingResponse(content),
+      isExpanded: true,
+    ),
+    'the streaming block': const StreamingThinkingWidget(
+      content: content,
+      isExpanded: true,
+    ),
+  };
+
+  for (final MapEntry(key: name, value: block) in blocks.entries) {
+    testWidgets('$name renders markdown', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(body: SingleChildScrollView(child: block)),
+        ),
+      );
+
+      final styles = <String, TextStyle?>{};
+      for (final text in tester.widgetList<RichText>(find.byType(RichText))) {
+        void collect(InlineSpan span, TextStyle? inherited) {
+          if (span is! TextSpan) return;
+          final style = inherited?.merge(span.style) ?? span.style;
+          if (span.text case final value?) styles[value] = style;
+          for (final child in span.children ?? const <InlineSpan>[]) {
+            collect(child, style);
+          }
+        }
+
+        collect(text.text, null);
+      }
+
+      expect(styles.keys.join(), isNot(contains('*')));
+      expect(styles.keys.join(), isNot(contains('`')));
+      expect(styles['add']?.fontWeight, FontWeight.bold);
+      expect(styles['a + b']?.fontFamily, 'monospace');
+      expect(styles[' the minutes']?.fontFamily, isNot('monospace'));
+    });
+  }
+}

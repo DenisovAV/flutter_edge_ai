@@ -108,7 +108,7 @@ window.ortReady = (async () => {
 
 ## Speech-to-text
 
-`OnnxSttBackend` (`initialize(sttBackends:)`) transcribes with a Whisper ORT-GenAI folder, on macOS arm64 only; see the flutter-edge-ai-speech skill.
+`OnnxSttBackend` (`initialize(sttBackends:)`) transcribes with a Whisper ORT-GenAI folder, on macOS arm64 (CPU and WebGPU), Linux x64 and Android arm64 (CPU); see the flutter-edge-ai-speech skill.
 
 ## Embeddings
 

@@ -148,7 +148,7 @@ void main() async {
 | `embeddingBackends: [LlamaEmbeddingBackend()]` | `flutter_edge_ai_llama` | EmbeddingGemma 2 `.gguf` text embeddings, native and web (automatic placement: GPU on Apple silicon and iOS devices; CPU on Android, iOS simulators and macOS x64; Linux and Windows the SDK's own choice, Vulkan where available); the GGUF carries its own tokenizer — see [llama.cpp](/docs/llama) |
 | `embeddingTokenizers: [GemmaEmbeddingTokenizers()]` | `flutter_edge_ai_embeddings` | required by `LiteRtEmbeddingBackend` and `OnnxEmbeddingBackend` for `.tflite` and `.onnx` models — on the web for `.onnx` only, since LiteRT.js tokenizes `.tflite` in the browser; an EmbeddingGemma 2 `.litertlm` carries its own tokenizer |
 | `sttBackends: [LiteRtSttBackend()]` | `flutter_edge_ai_speech` | speech-to-text (native only) |
-| `sttBackends: [OnnxSttBackend()]` | `flutter_edge_ai_onnx` | speech-to-text for Whisper ORT-GenAI folders (macOS arm64 only) — [ONNX Runtime](/docs/onnx#speech-to-text--onnxsttbackend) |
+| `sttBackends: [OnnxSttBackend()]` | `flutter_edge_ai_onnx` | speech-to-text for Whisper ORT-GenAI folders (macOS arm64, Linux x64, Android arm64) — [ONNX Runtime](/docs/onnx#speech-to-text--onnxsttbackend) |
 | `ttsBackends: [LiteRtTtsBackend()]` | `flutter_edge_ai_speech` | text-to-speech (native only) |
 
 Add only the runtimes you ship. Passing several engines lets one app run

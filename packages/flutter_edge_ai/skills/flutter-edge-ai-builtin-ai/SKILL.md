@@ -30,15 +30,15 @@ import 'package:flutter_edge_ai_litertlm/flutter_edge_ai_litertlm.dart';
 
 await FlutterEdgeAi.initialize(
   inferenceEngines: [BuiltInAiEngine(), LiteRtLmEngine()],
+  // The web fallback below is over 2 GiB; only streaming storage holds it.
+  webStorageMode: WebStorageMode.streaming,
 );
 
 final spec = BuiltInAiModels.forCurrentPlatform; // null on Linux
 
 Future<InferenceModel> downloadGemma() async {
-  // 2.6 GB (2.34 GB on web, which needs
-  // FlutterEdgeAi.initialize(webStorageMode: WebStorageMode.streaming)) — ask
-  // first. The catalog build is pinned to a Hugging Face commit; natively its
-  // size is checked before activation.
+  // 2.6 GB (2.34 GB on web) — ask first. The catalog build is pinned to a
+  // Hugging Face commit; natively its size is checked before activation.
   await FlutterEdgeAi.installModelFromCatalog(
     kIsWeb
         ? LiteRtLmModels.gemma4E2bIt.webGpu

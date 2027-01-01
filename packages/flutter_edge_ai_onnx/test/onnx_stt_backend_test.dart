@@ -363,7 +363,7 @@ void main() {
     });
 
     test('a host its runs have not passed on is refused by name', () async {
-      debugOnnxSttHost = (Abi.linuxX64, 'linux');
+      debugOnnxSttHost = (Abi.windowsX64, 'windows');
       final dir = _folder();
       await expectLater(
         _create(dir),
@@ -371,11 +371,29 @@ void main() {
           isA<UnsupportedError>().having(
             (e) => e.message,
             'message',
-            contains('linux'),
+            allOf(
+              contains('windows'),
+              contains('macOS arm64, Linux x64 and Android arm64'),
+            ),
           ),
         ),
       );
     });
+
+    for (final (abi, platform) in [
+      (Abi.linuxX64, 'linux'),
+      (Abi.androidArm64, 'android'),
+    ]) {
+      test('$platform loads a CPU folder on the CPU', () async {
+        debugOnnxSttHost = (abi, platform);
+        final (recognizer, log, _) = await _create(
+          _folder(),
+          backend: PreferredBackend.cpu,
+        );
+        addTearDown(recognizer.close);
+        expect(log, ['load [] probe=false']);
+      });
+    }
 
     test(
       'a folder missing a file is refused with the install advice',

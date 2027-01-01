@@ -45,10 +45,13 @@ import 'runtime_log_binding.dart';
 /// folder whose encoder declares the CPU (an empty provider list, as
 /// litetune writes) runs the CPU (with a warning; [backendFallback] false
 /// refuses it) and a CPU attempt on a WebGPU folder is refused. An encoder
-/// with no `session_options` follows the decoder, so a CPU folder whose
-/// encoder declares none is tried on WebGPU first when the backend is unset
-/// or `gpu`, and the load probe decides. Hosts: macOS arm64 only, the one
-/// host its runs have passed on; any other is refused naming that.
+/// with no `session_options` follows the decoder, so on macOS a CPU folder
+/// whose encoder declares none is tried on WebGPU first for `gpu`, and for an
+/// unset backend when its decoder names no provider either, and the load
+/// probe decides. Hosts: macOS arm64 (CPU and
+/// WebGPU), Linux x64 and Android arm64 (CPU only: unset runs the CPU, `gpu`
+/// too, with a warning, or is refused with [backendFallback] false), the
+/// hosts its runs have passed on; any other is refused naming that.
 /// The web has no ORT-GenAI: there `createModel` throws [UnsupportedError].
 class OnnxSttBackend implements SttBackendProvider {
   const OnnxSttBackend({this.backendFallback = true});
@@ -70,9 +73,12 @@ class OnnxSttBackend implements SttBackendProvider {
 
   /// The hosts and backends speech-to-text has passed its runs on
   /// (`onnx_stt_host_test.dart`, the example's `onnx_stt_test.dart`). A host
-  /// joins after both pass there on every backend it lists.
+  /// joins after both pass there on every backend it lists; Android, where
+  /// the host test has no VM to run in, after the app test.
   static const _verifiedHosts = <Abi, Set<PreferredBackend>>{
     Abi.macosArm64: {PreferredBackend.cpu, PreferredBackend.gpu},
+    Abi.linuxX64: {PreferredBackend.cpu},
+    Abi.androidArm64: {PreferredBackend.cpu},
   };
 
   static Abi get _abi => debugOnnxSttHost?.$1 ?? Abi.current();
@@ -98,8 +104,8 @@ class OnnxSttBackend implements SttBackendProvider {
     if (verified == null) {
       throw UnsupportedError(
         'ONNX speech-to-text has not been run on $_platform ($_abi): '
-        'OnnxSttBackend loads a Whisper folder on macOS arm64 only, the host '
-        'its device runs have passed on',
+        'OnnxSttBackend loads a Whisper folder on macOS arm64, Linux x64 and '
+        'Android arm64 only, the hosts its device runs have passed on',
       );
     }
     final modelDir = File(config.modelPath).parent.path;

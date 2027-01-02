@@ -1,10 +1,13 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_edge_ai_example/chat_message.dart';
 import 'package:flutter_edge_ai_example/thinking_widget.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  const content = '# Plan\n\n- **add** the minutes\n- use `a + b`\n\n> a quote';
+  const content =
+      '# Plan\n\n- **add** the minutes\n- use `a + b`\n\n> a quote\n\n'
+      '![a chart](https://example.com/x.png)\n\n| col |\n|---|\n| cell |';
 
   final blocks = <String, Widget>{
     'the finished block': const ThinkingWidget(
@@ -39,6 +42,13 @@ void main() {
         collect(text.text, null);
       }
 
+      for (final text in ['Plan', ' the minutes', 'a quote', 'col', 'cell']) {
+        expect(styles[text]?.fontSize, isNotNull, reason: text);
+      }
+      expect(find.byType(Image), findsNothing);
+      expect(find.text('a chart'), findsOneWidget);
+      expect(styles['col']?.fontSize, styles['cell']?.fontSize);
+      expect(styles['col']?.color, styles['cell']?.color);
       expect(styles.keys.join(), isNot(contains('*')));
       expect(styles.keys.join(), isNot(contains('`')));
       expect(styles['add']?.fontWeight, FontWeight.bold);
@@ -55,4 +65,43 @@ void main() {
       expect(backgrounds, isNot(contains(lightBlue.toARGB32())));
     });
   }
+
+  testWidgets('a growing thought is rendered again', (tester) async {
+    Future<void> pump(String content, {bool isExpanded = true}) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: StreamingThinkingWidget(
+                content: content,
+                isExpanded: isExpanded,
+              ),
+            ),
+          ),
+        );
+
+    await pump('use **bo');
+    expect(find.text('use **bo'), findsOneWidget);
+    await pump('use **bold**');
+    expect(find.text('use **bo'), findsNothing);
+    expect(find.text('use bold'), findsOneWidget);
+    await pump('use **bold**', isExpanded: false);
+    expect(find.text('use bold'), findsNothing);
+  });
+
+  testWidgets('a reply does not load an image', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: ChatMessageWidget(
+            message: Message(text: '![a chart](https://example.com/x.png)'),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('a chart'), findsOneWidget);
+    expect(
+      find.byWidgetPredicate((w) => w is Image && w.image is NetworkImage),
+      findsNothing,
+    );
+  });
 }

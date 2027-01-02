@@ -1,6 +1,7 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_edge_ai_example/markdown_images.dart';
 
 class ThinkingWidget extends StatelessWidget {
   const ThinkingWidget({
@@ -220,6 +221,7 @@ class _ThinkingText extends StatelessWidget {
     final heading = text?.copyWith(fontWeight: FontWeight.bold);
     return MarkdownBody(
       data: content,
+      sizedImageBuilder: buildImageAsAltText,
       styleSheet: MarkdownStyleSheet(
         p: text,
         listBullet: text,

@@ -3,6 +3,7 @@ import 'package:flutter_edge_ai/flutter_edge_ai.dart';
 import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'markdown_images.dart';
 import 'utils/audio_converter.dart';
 
 class ChatMessageWidget extends StatelessWidget {
@@ -55,6 +56,7 @@ class ChatMessageWidget extends StatelessWidget {
                   if (message.text.isNotEmpty)
                     MarkdownBody(
                       data: message.text,
+                      sizedImageBuilder: buildImageAsAltText,
                       styleSheet: MarkdownStyleSheet(
                         p: TextStyle(
                           color: message.isUser ? Colors.white : Colors.white,

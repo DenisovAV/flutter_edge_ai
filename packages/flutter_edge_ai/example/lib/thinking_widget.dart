@@ -1,5 +1,7 @@
 import 'package:flutter_edge_ai/flutter_edge_ai.dart';
+import 'package:flutter_markdown/flutter_markdown.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_edge_ai_example/markdown_images.dart';
 
 class ThinkingWidget extends StatelessWidget {
   const ThinkingWidget({
@@ -69,13 +71,7 @@ class ThinkingWidget extends StatelessWidget {
                 ),
                 borderRadius: BorderRadius.circular(4.0),
               ),
-              child: Text(
-                thinking.content,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontFamily: 'monospace',
-                ),
-              ),
+              child: _ThinkingText(thinking.content),
             ),
           ],
         ],
@@ -201,16 +197,48 @@ class _StreamingThinkingWidgetState extends State<StreamingThinkingWidget>
                 ),
                 borderRadius: BorderRadius.circular(4.0),
               ),
-              child: Text(
-                widget.content,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
-                  fontFamily: 'monospace',
-                ),
-              ),
+              child: _ThinkingText(widget.content),
             ),
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// The thinking text, rendered as markdown like the chat replies.
+class _ThinkingText extends StatelessWidget {
+  const _ThinkingText(this.content);
+
+  final String content;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final text = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
+    final heading = text?.copyWith(fontWeight: FontWeight.bold);
+    return MarkdownBody(
+      data: content,
+      sizedImageBuilder: buildImageAsAltText,
+      styleSheet: MarkdownStyleSheet(
+        p: text,
+        listBullet: text,
+        tableBody: text,
+        // The default headings are larger than the reply itself.
+        h1: heading,
+        h2: heading,
+        h3: heading,
+        h4: heading,
+        h5: heading,
+        h6: heading,
+        code: text?.copyWith(fontFamily: 'monospace'),
+        // The default is light blue, unreadable on the dark theme.
+        blockquoteDecoration: BoxDecoration(
+          color: theme.colorScheme.surfaceContainerHighest,
+          borderRadius: BorderRadius.circular(4.0),
+        ),
       ),
     );
   }
